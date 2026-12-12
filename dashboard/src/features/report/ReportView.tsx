@@ -2,6 +2,7 @@ import { severities, type CoverageSummary, type Finding, type Report } from './r
 import { FindingCard } from '../../components/FindingCard';
 import { AgentExport } from './AgentExport';
 import { AiInsights } from './AiInsights';
+import { Advisor } from './Advisor';
 
 const scopeMethods = {
   localhost: 'local development host',
@@ -96,6 +97,7 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
     </section>}
     <AgentExport report={report} />
     <AiInsights report={report} open={open} />
+    <Advisor report={report} />
     <section aria-labelledby="confirmed">
       <h2 id="confirmed">Confirmed bugs <span className="total">{confirmed.length}</span></h2>
       {detection && <ul className="counts" aria-label="Severity counts">

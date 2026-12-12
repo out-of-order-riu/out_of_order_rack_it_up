@@ -8,6 +8,36 @@ cd dashboard
 npm.cmd ci
 ```
 
+## Adaptive QA Advisor
+
+Set `ADAPTION_API_KEY` and `ADAPTION_MODEL` in the ignored `dashboard/.env` file or the bridge environment.
+Choose an available hosted model (the [quickstart](https://docs.adaptionlabs.ai/inference-stacks/quickstart/) uses `qwen3.5-397b`) or a configured `stack:<slug>`.
+Keep both variables server-side. Restart `npm.cmd run bridge` after changes.
+Run `npm.cmd run dev` in a second dashboard terminal, open http://127.0.0.1:5174 and choose
+`offline-demo/detection-report.json` with **Choose report files**. Find **Adaptive QA Advisor** and click **Analyze Coverage**.
+
+Each click makes one potentially billable [Responses API](https://docs.adaptionlabs.ai/api/resources/responses/methods/create) request when configured.
+Only allowlisted statistics and evaluation categories from the agent evidence JSON leave the bridge.
+The request [overrides stack defaults](https://docs.adaptionlabs.ai/inference-stacks/generate-a-model-response/) to disable tools, memory and self-improvement and sets storage off.
+Switching reports discards pending advice. An already submitted request may still incur charges.
+The bridge computes completeness from the report. The model suggests limitations, prioritized checks, proposed expectations and uncertainty.
+Compare each reference with the matching section of the downloaded agent JSON. Review all suggestions manually. Validation cannot establish factual accuracy.
+
+### Optional live verification
+
+From `dashboard`, run `node --env-file=.env test/adaption-live.mjs` to send three requests.
+Append `defect`, `control` or `partial` to send just one. With shell credentials omit `--env-file=.env`.
+The script prints the requested and returned model (when supplied), elapsed milliseconds, token usage when available and validated advice.
+The fixtures in `test/advisor-examples.json` are projections of three saved guided reliability reports.
+
+| Example | Evidence | Review the recommendation for |
+| --- | --- | --- |
+| defect | One confirmed finding and one comparison | Regression coverage for the observed behavior |
+| control | One evaluated journey and no findings | Additional orders or timing variations without asserting a defect |
+| partial | One partial journey and zero comparisons | A comparable baseline and observable outcome before drawing conclusions |
+
+Normal tests use simulated provider responses and never require a key.
+
 Run `npm.cmd run bridge` and `npm.cmd run dev` in separate terminals from `dashboard/`. Start the buggy demo with `npm.cmd run dev` from `demo-app/`. Open `http://127.0.0.1:5174/`, enter `http://127.0.0.1:5173/orders`, select the authorization checkbox, and choose **Run Scan**. The bridge listens on port 5175 and the demo on port 5173. Live scans accept loopback HTTP targets only. The engine still verifies scope and enforces its limits. Standard scans block non-read-only HTTP methods; GET may still have side effects. Only the explicitly authorized disposable checkout preset enables mutation flags. One scan can run at a time. Status and bounded diagnostics appear on the overview, and a successful report opens automatically. A failed scan leaves the error visible. Keep the bridge local; it is not a public service.
 You can switch to **Scan report** while a scan runs. Its status and diagnostics stay visible there, and the new report opens when the scan completes. Returning to Overview does not start a second scan.
 

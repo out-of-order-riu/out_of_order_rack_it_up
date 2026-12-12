@@ -10,7 +10,7 @@ let server, browser, url;
 before(async () => {
   server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
   url = `http://127.0.0.1:${server.httpServer.address().port}`;
-  browser = await chromium.launch();
+  browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL });
 });
 
 after(async () => {
@@ -57,6 +57,55 @@ async function importFiles(page, files) {
   await page.getByRole('button', { name: 'Choose report files' }).click();
   await (await chooser).setFiles(files);
 }
+
+test('advisor runs on demand and clears advice when replacing a report with the same filename', async () => {
+  await withPage(async page => {
+    let calls = 0;
+    await page.route('**/api/adaption/coverage', route => {
+      calls++;
+      assert.doesNotMatch(route.request().postData(), /checkout|http|private/i);
+      return route.fulfill({ json: {
+        assessment: 'Evaluation completeness unknown', limitations: ['Limited scope'],
+        recommendations: [{ check: 'Review retry behavior', expectation: 'One outcome', reference: 'testing.counts' }],
+        uncertainty: 'Other journeys are unknown',
+      } });
+    });
+    await importFiles(page, [json('report.json', fullReport)]);
+    const button = page.getByRole('button', { name: 'Analyze Coverage' });
+    await button.waitFor();
+    assert.equal(calls, 0);
+    await button.click();
+    const advice = page.getByText('Review retry behavior');
+    await advice.waitFor();
+    await page.getByRole('button', { name: 'Overview' }).click();
+    await importFiles(page, [json('report.json', empty)]);
+    await button.waitFor();
+    assert.equal(await advice.count(), 0);
+    assert.equal(calls, 1);
+  });
+});
+
+test('leaving a report aborts pending coverage analysis', async () => {
+  await withPage(async page => {
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/adaption/coverage', async route => {
+      await pending;
+      await route.fulfill({ status: 503, json: { error: 'Previous analysis failed' } });
+    });
+    await importFiles(page, [json('report.json', fullReport)]);
+    const failed = page.waitForEvent('requestfailed', req => req.url().endsWith('/api/adaption/coverage'));
+    const requested = page.waitForRequest('**/api/adaption/coverage');
+    await page.getByRole('button', { name: 'Analyze Coverage' }).click();
+    await requested;
+    await page.getByRole('button', { name: 'Overview' }).click();
+    release();
+    await failed;
+    await importFiles(page, [json('report.json', empty)]);
+    await page.getByRole('button', { name: 'Analyze Coverage' }).waitFor();
+    assert.equal(await page.getByText('Previous analysis failed').count(), 0);
+  });
+});
 
 test('imports a report with the keyboard-accessible picker and opens inert finding evidence', async () => {
   await withPage(async page => {

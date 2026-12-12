@@ -1,0 +1,89 @@
+{
+  "defect": {
+    "coverage": {
+      "known": true,
+      "journeys": 1,
+      "evaluated": 1,
+      "incomplete": 0,
+      "unevaluated": 0,
+      "skipped": 0,
+      "excludedActions": 0
+    },
+    "counts": {
+      "confirmed": 1,
+      "suspected": 0,
+      "unclassified": 0
+    },
+    "diagnostics": {
+      "flaky": 0,
+      "inconclusive": 0,
+      "skippedUnsafe": 0
+    },
+    "status": null,
+    "workflow": {
+      "reliability": {
+        "status": "evaluated",
+        "comparisons": 1,
+        "ineligible": 0
+      }
+    }
+  },
+  "control": {
+    "coverage": {
+      "known": true,
+      "journeys": 1,
+      "evaluated": 1,
+      "incomplete": 0,
+      "unevaluated": 0,
+      "skipped": 0,
+      "excludedActions": 0
+    },
+    "counts": {
+      "confirmed": 0,
+      "suspected": 0,
+      "unclassified": 0
+    },
+    "diagnostics": {
+      "flaky": 0,
+      "inconclusive": 0,
+      "skippedUnsafe": 0
+    },
+    "status": null,
+    "workflow": {
+      "reliability": {
+        "status": "evaluated",
+        "comparisons": 1,
+        "ineligible": 0
+      }
+    }
+  },
+  "partial": {
+    "coverage": {
+      "known": true,
+      "journeys": 1,
+      "evaluated": 0,
+      "incomplete": 1,
+      "unevaluated": 0,
+      "skipped": 0,
+      "excludedActions": 0
+    },
+    "counts": {
+      "confirmed": 0,
+      "suspected": 0,
+      "unclassified": 0
+    },
+    "diagnostics": {
+      "flaky": 0,
+      "inconclusive": 0,
+      "skippedUnsafe": 0
+    },
+    "status": null,
+    "workflow": {
+      "reliability": {
+        "status": "inconclusive",
+        "comparisons": 0,
+        "ineligible": 1
+      }
+    }
+  }
+}

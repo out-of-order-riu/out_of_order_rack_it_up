@@ -8,6 +8,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { analyzeFindings } from './ai.mjs';
+import { analyzeCoverage } from './adaption.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const engineRoot = resolve(here, '../..');
@@ -36,6 +37,10 @@ const guidedPresets = Object.freeze({
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 export function scannerEnvironment(environment = process.env, defaultExecutable = chromium.executablePath(), fallback = join(tmpdir(), 'outoforder-c0-browsers')) {
+  if ('ADAPTION_API_KEY' in environment) {
+    environment = { ...environment };
+    delete environment.ADAPTION_API_KEY;
+  }
   if (environment.PLAYWRIGHT_BROWSERS_PATH || existsSync(defaultExecutable) || !existsSync(fallback)) return environment;
   return { ...environment, PLAYWRIGHT_BROWSERS_PATH: fallback };
 }
@@ -225,14 +230,19 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
       if (!allowedHosts.has(hostHeader) || (req.headers.origin && !allowedOrigins.has(req.headers.origin))) return json(res, 403, { error: 'Invalid host or origin.' });
       const url = new URL(req.url, `http://${host}:${actualPort}`);
       const path = url.pathname;
-      if (req.method === 'POST' && path === '/api/ai/analyze') {
+      if (req.method === 'POST' && (path === '/api/ai/analyze' || path === '/api/adaption/coverage')) {
         if (!allowedOrigins.has(req.headers.origin) || req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 403, { error: 'Allowed-origin JSON request required.' });
         const chunks = [];
         let size = 0;
         for await (const chunk of req) { size += chunk.length; if (size > 256 * 1024) return json(res, 413, { error: 'Request is too large.' }); chunks.push(chunk); }
         let input;
         try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'Invalid JSON.' }); }
-        try { return json(res, 200, await analyzeFindings(input?.findings)); }
+        try {
+          const result = path === '/api/adaption/coverage'
+            ? await analyzeCoverage(input)
+            : await analyzeFindings(input?.findings);
+          return json(res, 200, result);
+        }
         catch (error) { return json(res, error.status ?? 500, { error: error.message }); }
       }
       if (req.method === 'POST' && path === '/api/scans') {
