@@ -21,7 +21,8 @@ Push-Location $PSScriptRoot
 $previousPort = $env:PORT
 try {
     $node = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
-    if (!$node -or [int](& $node -p 'parseInt(process.versions.node)') -lt 22) { throw 'Install Node.js 22 or newer.' }
+    if (!$node -or [version](& $node -p 'process.versions.node') -lt [version]'22.12.0') { throw 'Install Node.js 22.12 or newer.' }
+    if (!(Test-Path 'node_modules/@axe-core/playwright/package.json')) { throw 'Run npm.cmd ci in the repository root to install axe-core.' }
     foreach ($dir in '.', 'dashboard', 'demo-app') {
         if (!(Test-Path "$dir/node_modules/playwright/package.json")) { throw "Run npm.cmd ci in $dir first." }
     }

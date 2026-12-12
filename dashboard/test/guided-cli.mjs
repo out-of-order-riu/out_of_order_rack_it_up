@@ -24,7 +24,8 @@ const server=createServer((req,res)=>{
     unsafe:'<button id="go" onclick="fetch(\'/unsafe-click\')">Delete</button>',
     duplicate:'<button id="go">One</button><button id="go">Two</button>'
   }
-  res.end('<output role="status" id="result"></output>'+buttons[req.url.slice(1)])
+  const extra=req.url==='/stuck'?'<button id="unnamed"></button>':''
+  res.end('<!doctype html><html lang="en"><title>Fixture</title><output role="status" id="result"></output>'+buttons[req.url.slice(1)]+extra+'</html>')
 })
 server.listen(0,'127.0.0.1')
 await once(server,'listening')
@@ -34,11 +35,19 @@ let browser,ui
 try {
   ui=await preview({root:resolve('dashboard'),preview:{host:'127.0.0.1',port:0}})
   browser=await chromium.launch()
-  async function checkImport(dir,pattern){
+  async function checkImport(dir,pattern,audit){
     const page=await browser.newPage()
     await page.goto('http://127.0.0.1:'+ui.httpServer.address().port)
     await page.locator('input[type=file]').setInputFiles(['detection-report.json','scope.json'].map(n=>resolve(dir,n)))
     await page.getByText(pattern).first().waitFor({timeout:5000})
+    if(audit){
+      const panel=page.getByRole('region',{name:'Accessibility'})
+      await panel.getByText(/axe-core/).waitFor({timeout:5000})
+      if(audit.violations.length){
+        await panel.getByText(/button-name/).click()
+        await panel.getByText('#unnamed').waitFor({timeout:5000})
+      }else assert.match(await panel.innerText(),/0 rules with violations/)
+    }
     await page.screenshot({path:resolve(out,dir.split(/[\\/]/).pop()+'.png')})
     await page.close()
   }
@@ -46,7 +55,7 @@ try {
     const evaluate=['stuck','recovered'].includes(name)
     const child=spawn(process.execPath,['--import','tsx','src/engine/cli.ts','guided',
       'http://127.0.0.1:'+server.address().port+'/'+name,'--workflow',file,
-      ...(evaluate?['--evaluate']:[]),
+      ...(evaluate?['--evaluate','--axe']:[]),
       ...(name==='denied'?[]:['--authorized-local-qa'])],{stdio:['ignore','pipe','inherit']})
     let output=''
     child.stdout.on('data',chunk=>output+=chunk)
@@ -62,7 +71,9 @@ try {
       assert.equal(data.workflow.reliability.trials[0].applied,true)
       assert.equal(data.findings.length,name==='stuck'?1:0)
       if(name==='stuck')assert.equal(data.findings[0].reproductions.passed,3)
-      await checkImport(dir,/GET abort · evaluated/)
+      assert.equal(data.accessibility.status,'completed')
+      assert.deepEqual(data.accessibility.violations.map(v=>v.id),name==='stuck'?['button-name']:[])
+      await checkImport(dir,/GET abort · evaluated/,data.accessibility)
       continue
     }
     assert.equal(data.workflow.reason,name==='good'?'observed':name==='noise'?'outcome-not-observed':'replay-failed')

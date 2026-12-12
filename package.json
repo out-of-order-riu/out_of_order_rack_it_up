@@ -17,6 +17,7 @@
     "outoforder": "tsx src/engine/cli.ts"
   },
   "dependencies": {
+    "@axe-core/playwright": "4.14.1",
     "cheerio": "^1.0.0",
     "commander": "^15.1.0",
     "playwright": "^1.65.2"

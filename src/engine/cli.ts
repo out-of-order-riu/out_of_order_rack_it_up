@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { close, launch } from './browser.js';
 import { recordedPlan } from './recorder.js';
+import { pendingAudit } from './accessibility.js';
 import { parseGuided, guidedEvidence, pairEvidence, queryPair } from './guided.js';
 import { evaluateSafetyPolicy, runDetectionEngine } from '../detect/engine.js';
 import { loadBindingsFile } from '../detect/bindingsConfig.js';
@@ -192,9 +193,10 @@ program.command('guided <url>')
   .option('--latest-query <parameter>', 'compare forward and reversed overlapping search GETs')
   .option('--repeatable-date', 'use reproducible browser Date values for paired inputs', false)
   .option('--recording <file>', 'Chrome Recorder JSON with simple ID actions')
+  .option('--axe', 'check six accessibility rules in a separate guided replay', false)
   .requiredOption('--workflow <file>', 'local plan, or independent expectations when using --recording')
   .requiredOption('--authorized-local-qa', 'confirm permission for this disposable loopback fixture')
-  .action(async (url: string, opts: {recording?:string;latestQuery?:string;repeatableDate:boolean;workflow:string; evaluate:boolean; storageState?:string}) => {
+  .action(async (url: string, opts: {axe:boolean;recording?:string;latestQuery?:string;repeatableDate:boolean;workflow:string; evaluate:boolean; storageState?:string}) => {
     const raw = await readPlan(opts.workflow, 8192);
     const plan = opts.recording === undefined ? parseGuided(url, raw)
       : recordedPlan(url, await readPlan(opts.recording, 65536), raw);
@@ -221,8 +223,9 @@ program.command('guided <url>')
     });
     const browser = await launch();
     try {
-      const runner = createRunner({browser,origin:scope.origin,outDir,limiter,
-        queryPair:pair, storageState:opts.storageState, allowMutations:false, resetUrl:null, guidedOutcome:plan.outcome, crashRetries:0});
+      const runnerOptions = {browser,origin:scope.origin,outDir,limiter,
+        queryPair:pair, storageState:opts.storageState, allowMutations:false, resetUrl:null, guidedOutcome:plan.outcome, crashRetries:0};
+      const runner = createRunner(runnerOptions);
       const checks: ReturnType<typeof guidedEvidence>[] = [];
       const observations: ReturnType<typeof pairEvidence>[] = [];
       const trials: {status?:string; applied:boolean; screenshot:string}[] = [];
@@ -280,9 +283,16 @@ program.command('guided <url>')
       const workflow = {source:'developer-supplied',reliability, discovered:0, attempted:checks.length,
         evaluation:observed === 3 ? 'completed' : 'inconclusive',
         replays:checks.filter(c=>c.replay).length, observed, reason:checks.at(-1)?.reason, checks};
-      await writeFile(resolve(outDir,'detection-report.json'),JSON.stringify({findings:[],...report,workflow},null,2) + '\n');
+      let accessibility = opts.axe ? pendingAudit() : undefined;
+      if (accessibility && observed === 3) {
+        const audit = createRunner({...runnerOptions, outDir:resolve(outDir,'accessibility'), accessibility});
+        const control = await audit(plan.journey,{kind:'none'}).catch(() => undefined);
+        if (!control || control.finalUrl !== url || guidedEvidence(control,plan).reason !== 'observed' ||
+            (pair && !pairEvidence(control,pair).valid)) accessibility = pendingAudit();
+      }
+      await writeFile(resolve(outDir,'detection-report.json'),JSON.stringify({findings:[],...report,workflow,accessibility},null,2) + '\n');
       console.log(outDir, workflow);
-      if (observed !== 3 || reliability?.status === 'inconclusive') process.exitCode = 2;
+      if (observed !== 3 || reliability?.status === 'inconclusive' || accessibility?.status === 'inconclusive') process.exitCode = 2;
     } finally { await close(browser); }
   });
 

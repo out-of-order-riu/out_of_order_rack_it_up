@@ -20,9 +20,11 @@ npm.cmd run outoforder -- guided http://127.0.0.1:5173/orders --authorized-local
 
 Use one matching navigation and 1–8 main-page primary clicks or text changes with a unique simple CSS ID alternative. Remove an incompatible viewport step in Recorder (fixed desktop 1280×800). Click offsets and alternate locator hints are metadata. Playwright operates on the validated element. Frames, scripts, key presses and additional navigations are rejected. Supply the GET path, result locator and exact expected text independently. For paired search changes, supply `previousText` and use `--evaluate --latest-query <parameter>`. Without evaluation the result covers baseline expectations only.
 
+Add `--axe` for a separate read-only replay after three successful baseline checks. [axe-core via Playwright](https://playwright.dev/docs/accessibility-testing) checks the main document for button and link names, image alternatives, labels, page title and document language. The scan has a five-second limit. An unavailable check is inconclusive. Open `detection-report.json` in the dashboard to see rule impacts and up to 20 local targets per rule (240 characters each). Agent exports retain rule IDs, impact and counts and omit selectors. A clean result covers only those rules.
+
 ## Run the dashboard with the demo shop
 
-Use PowerShell and Node.js 22 or newer. From this repository root, install dependencies and build the scanner once:
+Use PowerShell and Node.js 22.12 or newer. From this repository root, install dependencies and build the scanner once:
 
 ```powershell
 npm.cmd ci

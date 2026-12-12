@@ -12,6 +12,7 @@ const scopeMethods = {
 export function ReportView({ report, open }: { report: Report; open: (finding: Finding) => void }) {
   const { scope, exploration, detection, confirmed, suspected, unclassified } = report;
   const counts = [...report.counts, report.unscored];
+  const audit = detection?.accessibility;
   return <>
     <div className="report-meta panel">
       <p className="section-label">Target</p>
@@ -83,6 +84,16 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
         </dl>
       </details>}
     </div>
+    {audit && <section className="panel" aria-label="Accessibility">
+      <h2>Accessibility · {audit.source} {audit.version}</h2>
+      <p>Separate guided replay · main document · {audit.status} · {audit.rules.length} selected rules</p>
+      {audit.status === 'completed' && <p>{audit.violations.length} rules with violations · {audit.incomplete} incomplete. These results cover only the selected checks.</p>}
+      {audit.violations.map(v => <details key={v.id}>
+        <summary>{v.id} · {v.impact ?? 'impact unknown'} · {v.count} affected</summary>
+        <ul>{v.targets.map((target,i)=><li key={i}><code style={{overflowWrap:'anywhere'}}>{target}</code></li>)}</ul>
+        {v.count > v.targets.length && <p>Showing the first 20 elements.</p>}
+      </details>)}
+    </section>}
     <AgentExport report={report} />
     <AiInsights report={report} open={open} />
     <section aria-labelledby="confirmed">

@@ -21,6 +21,7 @@ import {
   fingerprintRequestBody,
 } from '../detect/requestIdentity.js';
 import { installWebSocketGuard, newContext } from './browser.js';
+import type { Accessibility } from './accessibility.js';
 import {
   createLimiter,
   isDestructive,
@@ -30,6 +31,7 @@ import {
 } from './scope.js';
 
 export interface RunnerOptions {
+  accessibility?: Accessibility;
   queryPair?: { parameter:string; epoch?:number; firstStep:number; path:string; values:[string,string] };
   guidedOutcome?: { path:string; previousText?:string; selector: string; text: string };
   browser: Browser;
@@ -1150,6 +1152,12 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
           };
           visibleText = snap.text;
           domHtml = snap.html;
+          if (options.accessibility && options.guidedOutcome && !allowMutations &&
+              perturbation.kind === 'none' && notes.changed === true && !st.aborted &&
+              !st.unauthorizedMutationBlocked && pg.url() === journey.pageUrl) {
+            const { auditPage } = await import('./accessibility.js');
+            Object.assign(options.accessibility, await auditPage(pg));
+          }
           if (!st.appCrashed) {
             for (const path of apiProbes) {
               try {

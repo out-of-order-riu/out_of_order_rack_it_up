@@ -357,6 +357,33 @@ function workflowSummary(value: unknown, path: string) {
 }
 
 
+function readAccessibility(value: unknown, path: string) {
+  const audit = object(value,path);
+  const source = choice('axe-core')(audit.source,path);
+  const status = choice('completed','inconclusive')(audit.status,path);
+  const version = field(audit,'version',path,string);
+  if ((status === 'completed' && !version) || (version && !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version))) {
+    invalid(path,'axe version');
+  }
+  const rule = choice('button-name','image-alt','label','link-name','document-title','html-has-lang');
+  const rules = list(rule)(audit.rules,path);
+  if (!rules.length || new Set(rules).size !== rules.length) invalid(path,'distinct checked rules');
+  const incomplete = count(audit.incomplete,path);
+  const violations = list((entry,p) => {
+    const item = object(entry,p);
+    const id = rule(item.id,p);
+    const impact = item.impact === null ? null : choice('minor','moderate','serious','critical')(item.impact,p);
+    const affected = count(item.count,p);
+    const targets = list(requiredText)(item.targets,p);
+    if (!rules.includes(id) || !affected || targets.length !== Math.min(affected,20) ||
+        targets.some(s=>s.length>240)) invalid(p,'bounded axe targets');
+    return {id,impact,count:affected,targets};
+  })(audit.violations,path);
+  if ((status === 'inconclusive' && violations.length) || incomplete > rules.length ||
+      new Set(violations.map(v=>v.id)).size !== violations.length) invalid(path,'consistent axe results');
+  return {source,status,version,rules,incomplete,violations};
+}
+
 function detection(value: Fields, path: string) {
   const read = list(finding);
   const alias = field(value, 'findings', path, read);
@@ -387,6 +414,7 @@ function detection(value: Fields, path: string) {
   return {
     workflow,
     coverage: summarizeCoverage(detail),
+    accessibility: field(value,'accessibility',path,readAccessibility),
     outcomes: detail?.journeys.map(row => ({ ...row, label: outcome(row) })),
     findings: [...(confirmed ?? alias ?? []), ...(suspected ?? [])],
     status: workflow?.reliability ? 'Guided reliability · '+workflow.reliability.status : workflow?.source === 'developer-supplied' ? 'Guided baseline' : cancelled ? 'Cancelled' : exhausted || halted ? 'Incomplete' : 'Completion unknown',

@@ -175,3 +175,17 @@ test('agent export reads original file characters when provided by the importer'
   assert.equal(report.sourceCharacters, 1500);
   assert.equal(buildAgentEvidence(report).stats.originalTokens, 375);
 });
+
+test('axe stays independent and strips selectors and unknown fields from deterministic exports', () => {
+  const accessibility = {source:'axe-core',status:'completed',version:'4.14.1',rules:['button-name'],
+    incomplete:0,violations:[{id:'button-name',impact:'critical',count:1,targets:['#private-id'],html:'private-html'}]};
+  const report = normalize({...fullReport,accessibility});
+  const evidence = buildAgentEvidence(report);
+  assert.deepEqual(evidence,buildAgentEvidence(report));
+  const data = JSON.parse(evidence.json);
+  assert.equal(data.findings.length,3);
+  assert.equal(data.accessibility.violations[0].id,'button-name');
+  assert.match(evidence.markdown,/accessibility:button-name/);
+  assert.doesNotMatch(evidence.json+evidence.markdown,/private-id|private-html/);
+  assert.throws(()=>normalize({...fullReport,accessibility:{...accessibility,rules:['anything']}}));
+});

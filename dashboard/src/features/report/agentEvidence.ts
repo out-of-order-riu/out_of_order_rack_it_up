@@ -307,11 +307,19 @@ function compactFinding(finding: Finding, sources: string[]) {
 }
 
 function agentDocument(report: Report, original: { characters: number; tokens: number }) {
+  const audit = report.detection?.accessibility;
   const findings = [...report.confirmed, ...report.suspected, ...report.unclassified];
   const scope = report.scope;
   return {
     format: 'outoforder.agent-evidence.v1',
     compact: true,
+    accessibility: audit && {
+      source:audit.source, version:audit.version, status:audit.status, rules:audit.rules,
+      incomplete:audit.incomplete, scope:'separate guided replay, main document',
+      violations:audit.violations.map(({id,impact,count}) => ({
+        id,impact,count,reference:'accessibility:'+id,
+      })),
+    },
     target: sanitizedUrl(report.target) ?? null,
     sources: report.sources.map(artifactReference),
     testing: {
@@ -401,6 +409,16 @@ function renderMarkdown(document: AgentDocument) {
   if (document.testing.diagnostics.reason) add(`- Diagnostic run limit: ${inline(document.testing.diagnostics.reason)}`);
   add('');
 
+  const audit = document.accessibility;
+  if (audit) {
+    add('## Accessibility (separate from asynchronous findings)',
+      audit.source+' '+(audit.version ?? '')+' · '+audit.status+' · '+audit.scope,
+      'Selected rules '+audit.rules.join(', ')+' · incomplete '+audit.incomplete);
+    for (const violation of audit.violations) {
+      add('- '+violation.reference+' · '+(violation.impact ?? 'impact unknown')+' · '+violation.count+' affected');
+    }
+    add('Element selectors remain in the local report.', '');
+  }
   const groups = [
     { label: 'Confirmed findings', classification: 'confirmed' },
     { label: 'Suspected divergences', classification: 'suspected' },
