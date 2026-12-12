@@ -185,6 +185,7 @@ test('draws an inversion and displays only a matching imported screenshot', asyn
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/dZkAAAAASUVORK5CYII=', 'base64');
     await importFiles(page, [json('report.json', [item]), { name: 'baseline.png', mimeType: 'image/png', buffer: png }]);
     await page.getByRole('button', { name: 'Checkout created two orders' }).click();
+    await page.getByRole('img', { name: 'Baseline screenshot evidence' }).waitFor();
     assert.equal(await page.getByRole('img', { name: 'Baseline screenshot evidence' }).isVisible(), true);
     assert.equal(await page.getByRole('link', { name: 'Open baseline screenshot full size' }).getAttribute('href').then(value => value.startsWith('blob:')), true);
     assert.equal(await page.getByText('Delivery inversions').isVisible(), true);
@@ -257,6 +258,13 @@ test('an empty report never implies the app is defect-free and legacy coverage i
     const empties = await page.locator('.empty').innerText();
     assert.match(empties, /does not show the application is defect-free/);
     assert.match(empties, /coverage was not recorded/);
+    assert.equal(await page.getByRole('heading', { name: 'Export for Coding Agent' }).isVisible(), true);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download JSON' }).click();
+    const data = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+    assert.equal(data.testing.coverage.known, false);
+    assert.equal(data.testing.detectionRecorded, true);
+    assert.ok(data.testing.coverage.limitations.some(value => /legacy report/i.test(value)));
   });
 });
 
@@ -274,5 +282,116 @@ test('partial coverage and inconclusive experiments are shown beside an empty fi
     const meta = await page.locator('.report-meta').innerText();
     assert.match(meta, /1 of 2 journeys fully evaluated · 1 partial · 3 experiments skipped or unapplied · 1 actions excluded/);
     assert.match(await page.locator('.empty').innerText(), /coverage is partial and 2 experiments were inconclusive/);
+  });
+});
+
+test('runs a guided preset with understandable validation and renders its report', async () => {
+  await withPage(async page => {
+    const check = { reason: 'observed', replay: true, status: 'ok', requestCount: 1, step: 1, changed: true, requestStatus: 200, requestStep: 0 };
+    const guidedReport = {
+      findings: [],
+      stats: { totalRunsExecuted: 3, durationMs: 42 },
+      workflow: {
+        source: 'developer-supplied', discovered: 0, attempted: 3, replays: 3, observed: 3,
+        evaluation: 'completed', reason: 'observed', checks: [check, check, check],
+      },
+    };
+    let posts = 0;
+    let reject = true;
+    let finish = false;
+    await page.route('**/api/guided-runs', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      posts += 1;
+      if (reject) {
+        reject = false;
+        return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'The Orders baseline preset expects /orders on the local demo.' }) });
+      }
+      const body = route.request().postDataJSON();
+      assert.equal(body.authorized, true);
+      assert.equal(body.preset, 'orders-baseline');
+      assert.equal(body.target, 'http://127.0.0.1:5173/orders');
+      return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ id: 'mock-guided', state: 'queued' }) });
+    });
+    await page.route('**/api/guided-runs/mock-guided', route => route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ state: finish ? 'completed' : 'running', diagnostics: 'Replaying fixed workflow' }),
+    }));
+    await page.route('**/api/guided-runs/mock-guided/report', route => route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ files: [
+        { name: 'detection-report.json', value: guidedReport },
+        { name: 'scope.json', value: scope },
+      ] }),
+    }));
+
+    assert.equal(await page.getByRole('heading', { name: 'Automatic testing' }).isVisible(), true);
+    assert.equal(await page.getByRole('heading', { name: 'Guided QA' }).isVisible(), true);
+    assert.equal(await page.getByText(/Selects Load orders three times/).isVisible(), true);
+    assert.equal(await page.getByRole('button', { name: 'Run Guided QA' }).isDisabled(), true);
+    await page.getByRole('checkbox', { name: /authorized to run guided QA/i }).check();
+    await page.getByRole('button', { name: 'Run Guided QA' }).click();
+    await page.getByRole('alert').filter({ hasText: 'expects /orders' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Run Guided QA' }).isEnabled(), true);
+
+    await page.getByRole('button', { name: 'Run Guided QA' }).click();
+    await page.getByText('Guided QA status: running.').waitFor();
+    await page.getByRole('button', { name: 'Scan report' }).click();
+    assert.equal(await page.getByText('The guided report will open when this run completes.').isVisible(), true);
+    await page.getByRole('button', { name: 'Overview' }).click();
+    finish = true;
+    await page.getByText('Verified via local development host').waitFor();
+    const meta = await page.locator('.report-meta').innerText();
+    assert.match(meta, /Testing mode · Guided QA - fixed local workflow/);
+    assert.match(meta, /Guided baseline/);
+    assert.match(meta, /Evaluation completed/);
+    assert.match(meta, /3 replays completed/);
+    assert.equal(posts, 2);
+  });
+});
+
+test('exports compact agent evidence offline with copy, download and token accounting', async () => {
+  await withPage(async page => {
+    await importFiles(page, [json('detection-report.json', fullReport), json('scope.json', scope)]);
+    await page.getByRole('heading', { name: 'Scan report' }).waitFor();
+    const panel = page.locator('.agent-export');
+    assert.equal(await page.getByRole('heading', { name: 'Export for Coding Agent' }).isVisible(), true);
+    const summary = await panel.innerText();
+    const fullText = await panel.textContent();
+    assert.match(summary, /Original imported JSON\s+about [\d,]+ estimated input tokens/);
+    assert.match(summary, /Compact Markdown\s+about [\d,]+ estimated input tokens/);
+    assert.match(summary, /Compact JSON\s+about [\d,]+ estimated input tokens/);
+    assert.match(summary, /not a measured coding-agent token, cost or time saving/);
+    assert.match(fullText, /artifact:detection-report\.json/);
+    assert.match(fullText, /It does not include filesystem paths, headers, cookies, input values, selectors or request query strings\./);
+
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByRole('button', { name: 'Copy Markdown' }).click();
+    await page.getByText('Compact Markdown copied.').waitFor();
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(clipboard, /^# OutOfOrder agent evidence/);
+    assert.match(clipboard, /Classification: confirmed/);
+    assert.match(clipboard, /- Reproduction: 3\/3/);
+    assert.match(clipboard, /artifact:detection-report\.json/);
+
+    const markdownDownload = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download Markdown' }).click();
+    const markdown = await markdownDownload;
+    assert.equal(markdown.suggestedFilename(), 'outoforder-agent-evidence.md');
+    const markdownText = await readFile(await markdown.path(), 'utf8');
+    assert.match(markdownText, /^# OutOfOrder agent evidence/);
+    assert.match(markdownText, /## Confirmed findings \(1\)/);
+    assert.match(markdownText, /## Suspected divergences \(1\)/);
+    assert.match(markdownText, /## Unclassified findings \(1\)/);
+
+    const jsonDownload = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download JSON' }).click();
+    const artifact = await jsonDownload;
+    assert.equal(artifact.suggestedFilename(), 'outoforder-agent-evidence.json');
+    const data = JSON.parse(await readFile(await artifact.path(), 'utf8'));
+    assert.equal(data.format, 'outoforder.agent-evidence.v1');
+    assert.equal(data.findings.length, 3);
+    assert.equal(data.findings[0].reference, 'finding:checkout');
+    assert.deepEqual(data.findings[0].reproductions, { passed: 3, total: 3 });
+    assert.ok(data.omitted.some(value => /Screenshot image bytes/.test(value)));
   });
 });

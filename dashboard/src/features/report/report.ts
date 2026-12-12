@@ -434,8 +434,16 @@ function artifact(value: unknown, name: string): Artifact {
   return invalid(name, 'a finding, findings array, detection report, scope audit or exploration artifact');
 }
 
-export function normalizeReport(files: { name: string; value: unknown }[]) {
+export function normalizeReport(files: { name: string; value: unknown; characters?: number }[]) {
   if (!files.length) invalid('Import', 'at least one JSON file');
+  const sourceCharacters = files.reduce((sum, file) => {
+    if (typeof file.characters === 'number' && Number.isFinite(file.characters)) return sum + file.characters;
+    try {
+      return sum + (JSON.stringify(file.value)?.length ?? 0);
+    } catch {
+      return sum;
+    }
+  }, 0);
   let full: (Artifact & { kind: 'report' })['data'] | undefined;
   let standalone: (Artifact & { kind: 'report' })['data'] | undefined;
   let importedScope: ReturnType<typeof scope> | undefined;
@@ -495,6 +503,7 @@ export function normalizeReport(files: { name: string; value: unknown }[]) {
   const severityRank = (item: Finding) => item.severity ? severities.indexOf(item.severity) : severities.length;
   return {
     sources: files.map(file => file.name),
+    sourceCharacters,
     target: importedScope?.target ?? explored?.baseUrl ??
       (journeyUrls.size === 1 ? [...journeyUrls][0] : origins.size === 1 ? [...origins][0] : undefined),
     scope: importedScope,
@@ -527,7 +536,7 @@ export async function openReport(files: readonly File[]) {
     if (file.size > 20 * 1024 * 1024) invalid(file.name, 'a file no larger than 20 MiB');
     const source = await file.text();
     try {
-      return { name: file.name, value: JSON.parse(source) as unknown };
+      return { name: file.name, value: JSON.parse(source) as unknown, characters: source.length };
     } catch {
       return invalid(file.name, 'valid JSON');
     }

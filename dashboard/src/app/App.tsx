@@ -6,6 +6,8 @@ import { OverviewPage } from '../pages/OverviewPage';
 import { Sidebar } from '../components/Sidebar';
 import { ScanProgress } from '../features/scan/ScanProgress';
 import { useLiveScan } from '../features/scan/useLiveScan';
+import type { GuidedPresetId } from '../features/guided/presets';
+import { useGuidedRun } from '../features/guided/useGuidedRun';
 
 export function App() {
   const [view, setView] = useState<'overview' | 'report'>('overview');
@@ -13,6 +15,8 @@ export function App() {
   const [finding, setFinding] = useState<Finding>();
   const heading = useRef<HTMLHeadingElement>(null);
   const { session: scanSession, start: startScan } = useLiveScan(showReport);
+  const { session: guidedSession, start: startGuided } = useGuidedRun(showReport);
+  const anyRunActive = scanSession.scanning || guidedSession.scanning || !!scanSession.error || !!guidedSession.error;
 
   useEffect(() => {
     heading.current?.focus();
@@ -34,7 +38,7 @@ export function App() {
 
   const title = finding?.summary ?? (view === 'report' ? 'Scan report' : 'outoforder');
   return <div className="shell">
-    <Sidebar view={view} hasReport={!!report || scanSession.scanning || !!scanSession.error} navigate={navigate} />
+    <Sidebar view={view} hasReport={!!report || anyRunActive} navigate={navigate} />
     <main>
       <div className={finding ? 'content detail-view' : 'content'}>
         <div className={view === 'overview' ? 'page-heading home-heading' : 'page-heading'}>
@@ -44,10 +48,14 @@ export function App() {
           {view === 'overview' && <p className="hero-subtitle">Find timing bugs in running websites.</p>}
         </div>
         {view === 'overview'
-          ? <OverviewPage onReport={showReport} onScan={(target, authorized, preset, disposable) => void startScan(target, authorized, preset, disposable)} scanSession={scanSession} />
+          ? <OverviewPage onReport={showReport}
+              onScan={(target, authorized, preset, disposable) => void startScan(target, authorized, preset, disposable)}
+              onGuidedRun={(target, authorized, preset: GuidedPresetId) => void startGuided(target, authorized, preset)}
+              scanSession={scanSession} guidedSession={guidedSession} />
           : <>
               {(scanSession.scanning || scanSession.error) && <section className="panel" aria-label="Current scan"><ScanProgress session={scanSession} /></section>}
-              {finding ? <FindingDetail finding={finding} images={report?.images ?? {}} /> : report ? <ReportView report={report} open={setFinding} /> : <p className="empty">The scan report will open when this scan completes.</p>}
+              {(guidedSession.scanning || guidedSession.error) && <section className="panel" aria-label="Current guided QA"><ScanProgress label="Guided QA" session={guidedSession} /></section>}
+              {finding ? <FindingDetail finding={finding} images={report?.images ?? {}} /> : report ? <ReportView report={report} open={setFinding} /> : <p className="empty">{!scanSession.scanning && !scanSession.error && (guidedSession.scanning || guidedSession.error) ? 'The guided report will open when this run completes.' : 'The scan report will open when this scan completes.'}</p>}
             </>}
       </div>
     </main>

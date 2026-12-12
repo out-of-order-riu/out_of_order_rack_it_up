@@ -5,7 +5,7 @@ import { startDemo } from '../../demo-app/src/server.mjs';
 import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createBridge, validateTarget, scannerEnvironment, presetArgs } from '../server/bridge.mjs';
+import { createBridge, validateTarget, scannerEnvironment, presetArgs, guidedArgs } from '../server/bridge.mjs';
 
 test('scanner inherits configured Chromium or falls back to the existing local install', async () => {
   const root = await mkdtemp(join(tmpdir(), 'outoforder-browser-env-'));
@@ -172,4 +172,82 @@ test('a scanner that fails to spawn releases the single-scan slot', async () => 
     assert.match(job.error, /could not start/i);
     assert.equal((await post()).status, 202);
   } finally { await bridge.close(); }
+});
+
+test('guided presets use fixed workflows and keep local targeting restrictions', () => {
+  const baseline = guidedArgs('http://127.0.0.1:5173/orders', 'orders-baseline', true);
+  assert.deepEqual(baseline.slice(0, 2), ['guided', 'http://127.0.0.1:5173/orders']);
+  assert.ok(baseline.includes('--authorized-local-qa'));
+  assert.ok(!baseline.includes('--evaluate'));
+  assert.match(baseline[baseline.indexOf('--workflow') + 1], /samples[\\/]guided-orders\.json$/);
+  assert.ok(guidedArgs('http://127.0.0.1:5173/orders', 'orders-recovery', true).includes('--evaluate'));
+  assert.throws(() => guidedArgs('http://127.0.0.1:5173/orders', 'orders-baseline', false), /authorized/i);
+  assert.throws(() => guidedArgs('http://localhost:5173/orders', 'orders-baseline', true), /127\.0\.0\.1/);
+  assert.throws(() => guidedArgs('http://127.0.0.1:5173/shop', 'orders-baseline', true), /expects \/orders/);
+  assert.throws(() => guidedArgs('http://127.0.0.1:5173/orders', 'custom-workflow', true), /supported guided workflow preset/);
+});
+
+test('guided bridge launches only fixed presets and serves its verified report', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'outoforder-guided-bridge-'));
+  const cliPath = join(root, 'cli.js');
+  await writeFile(cliPath, '');
+  let child;
+  let launch;
+  const bridge = createBridge({ port: 0, outputRoot: root, cliPath, spawnScan: (executable, args, options) => {
+    launch = { executable, args, options };
+    child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => child.emit('close', null);
+    return child;
+  } });
+  await bridge.listen();
+  const base = `http://127.0.0.1:${bridge.server.address().port}`;
+  const post = body => fetch(`${base}/api/guided-runs`, { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    assert.equal((await post({ target: 'http://127.0.0.1:5173/orders', authorized: false, preset: 'orders-baseline' })).status, 400);
+    assert.equal((await post({ target: 'http://example.com/orders', authorized: true, preset: 'orders-baseline' })).status, 400);
+    assert.equal((await post({ target: 'http://127.0.0.1:5173/orders', authorized: true, preset: 'orders-baseline', workflow: '/tmp/custom.json' })).status, 400);
+    assert.equal((await post({ target: 'http://127.0.0.1:5173/shop', authorized: true, preset: 'orders-baseline' })).status, 400);
+    assert.equal((await post({ target: 'http://127.0.0.1:5173/orders', authorized: true, preset: 'not-supported' })).status, 400);
+    const started = await post({ target: 'http://127.0.0.1:5173/orders', authorized: true, preset: 'orders-recovery' });
+    assert.equal(started.status, 202);
+    const { id } = await started.json();
+    assert.equal(launch.args[0], cliPath);
+    assert.deepEqual(launch.args.slice(1, 3), ['guided', 'http://127.0.0.1:5173/orders']);
+    assert.ok(launch.args.includes('--authorized-local-qa'));
+    assert.ok(launch.args.includes('--evaluate'));
+    assert.match(launch.args[launch.args.indexOf('--workflow') + 1], /samples[\\/]guided-orders\.json$/);
+    assert.equal(launch.options.shell, false);
+    assert.equal((await post({ target: 'http://127.0.0.1:5173/orders', authorized: true, preset: 'orders-baseline' })).status, 409);
+
+    const directory = join(root, 'guided-123456');
+    await mkdir(join(directory, 'screenshots'), { recursive: true });
+    const reference = 'runs/guided-123456/screenshots/guided.png';
+    await writeFile(join(directory, 'detection-report.json'), JSON.stringify({ findings: [], workflow: {
+      source: 'developer-supplied', checks: [{ screenshot: reference }],
+    } }));
+    await writeFile(join(directory, 'scope.json'), JSON.stringify({ target: 'http://127.0.0.1:5173/orders' }));
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/dZkAAAAASUVORK5CYII=', 'base64');
+    await writeFile(join(directory, 'screenshots', 'guided.png'), png);
+    await writeFile(join(directory, 'screenshots', 'unlisted.png'), png);
+    child.stdout.emit('data', `${directory} { source: 'developer-supplied' }\n`);
+    child.emit('close', 2);
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if ((await (await fetch(`${base}/api/guided-runs/${id}`)).json()).state !== 'running') break;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const job = await (await fetch(`${base}/api/guided-runs/${id}`)).json();
+    assert.equal(job.state, 'completed');
+    assert.equal(job.preset, 'orders-recovery');
+    const report = await (await fetch(`${base}/api/guided-runs/${id}/report`)).json();
+    assert.deepEqual(report.files.map(file => file.name), ['detection-report.json', 'scope.json']);
+    assert.equal((await fetch(`${base}/api/guided-runs/${id}/artifacts/guided.png`)).status, 200);
+    assert.equal((await fetch(`${base}/api/guided-runs/${id}/artifacts/unlisted.png`)).status, 404);
+    assert.equal((await fetch(`${base}/api/scans/${id}`)).status, 404);
+  } finally {
+    child?.emit('close', 1);
+    await bridge.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

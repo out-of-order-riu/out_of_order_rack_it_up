@@ -1,12 +1,17 @@
 import { useRef, useState } from 'react';
+import { GuidedPanel } from '../features/guided/GuidedPanel';
+import type { GuidedPresetId } from '../features/guided/presets';
+import type { GuidedSession } from '../features/guided/useGuidedRun';
 import { openReport, type Report } from '../features/report/report';
 import { ScanProgress } from '../features/scan/ScanProgress';
 import type { ScanPreset, ScanSession } from '../features/scan/useLiveScan';
 
-export function OverviewPage({ onReport, onScan, scanSession }: {
+export function OverviewPage({ onReport, onScan, onGuidedRun, scanSession, guidedSession }: {
   onReport: (report: Report) => void;
   onScan: (target: string, authorized: boolean, preset: ScanPreset, disposable: boolean) => void;
+  onGuidedRun: (target: string, authorized: boolean, preset: GuidedPresetId) => void;
   scanSession: ScanSession;
+  guidedSession: GuidedSession;
 }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -35,11 +40,12 @@ export function OverviewPage({ onReport, onScan, scanSession }: {
   }
 
   return <>
-    <div className="section-heading"><span className="section-index">01</span><h2>New scan</h2><span className="section-rule" /></div>
-    <section className="scan" aria-label="New scan">
-      <form onSubmit={event => { event.preventDefault(); if (!scanSession.scanning && ready) onScan(target, authorized, preset, disposable); }}>
-        <label htmlFor="scan-preset">Scan mode</label>
-        <select id="scan-preset" value={preset} disabled={scanSession.scanning} onChange={event => {
+    <div className="section-heading"><span className="section-index">01</span><h2>Automatic testing</h2><span className="section-rule" /><span className="mode-tag">Discovery scan</span></div>
+    <p className="mode-intro muted">The engine explores a local target, generates journeys and evaluates its own detector checks. Use a supported demo preset when you need the reviewed search, checkout or recovery paths.</p>
+    <section className="scan" aria-label="Automatic testing">
+      <form onSubmit={event => { event.preventDefault(); if (!scanSession.scanning && !guidedSession.scanning && ready) onScan(target, authorized, preset, disposable); }}>
+        <label htmlFor="scan-preset">Automatic preset</label>
+        <select id="scan-preset" value={preset} disabled={scanSession.scanning || guidedSession.scanning} onChange={event => {
           setPreset(event.target.value as ScanPreset); setDisposable(false); setAuthorized(false);
         }}>
           <option value="standard">Standard · read-only black box</option>
@@ -50,7 +56,7 @@ export function OverviewPage({ onReport, onScan, scanSession }: {
         <div className="scan-controls">
           <span className="command-prefix" aria-hidden="true">$ outoforder scan</span>
           <input id="target" type="url" required value={target} onChange={event => { setTarget(event.target.value); setAuthorized(false); setDisposable(false); }} aria-describedby="scan-status" />
-          <button className="primary scan-submit" type="submit" disabled={scanSession.scanning || !ready}>Run Scan <span aria-hidden="true">↗</span></button>
+          <button className="primary scan-submit" type="submit" disabled={scanSession.scanning || guidedSession.scanning || !ready}>Run Scan <span aria-hidden="true">-&gt;</span></button>
         </div>
       </form>
       <label className="acknowledge"><input type="checkbox" checked={authorized} onChange={event => setAuthorized(event.target.checked)} /> I am authorized to scan this local target.</label>
@@ -65,7 +71,10 @@ export function OverviewPage({ onReport, onScan, scanSession }: {
           : 'Read-only HTTP scan. GET requests may still have side effects. The local bridge must be running.'}</p>
       <ScanProgress session={scanSession} />
     </section>
-    <div className="section-heading"><span className="section-index">02</span><h2>Open a report</h2><span className="section-rule" /></div>
+    <div className="section-heading"><span className="section-index">02</span><h2>Guided QA</h2><span className="section-rule" /><span className="mode-tag guided">Developer-supplied</span></div>
+    <p className="mode-intro muted">Run one reviewed local workflow with explicit expected behavior. Guided QA is separate from automatic discovery and cannot confirm a defect unless the failure-recovery preset completes its evaluated comparison.</p>
+    <GuidedPanel session={guidedSession} busy={scanSession.scanning || guidedSession.scanning} onRun={onGuidedRun} />
+    <div className="section-heading"><span className="section-index">03</span><h2>Open a report</h2><span className="section-rule" /></div>
     <section className={`panel import ${dragging ? 'dragging' : ''}`}
       onDragOver={event => { event.preventDefault(); setDragging(true); }}
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}

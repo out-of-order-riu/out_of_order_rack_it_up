@@ -2,9 +2,9 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, realpath, stat, mkdir } from 'node:fs/promises';
+import { readFile, readdir, realpath, stat, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { analyzeFindings } from './ai.mjs';
@@ -18,6 +18,21 @@ const idPattern = /^[a-f0-9-]{36}$/;
 const pngPattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]*\.png$/;
 const maxJson = 20 * 1024 * 1024;
 const maxPng = 10 * 1024 * 1024;
+const guidedWorkflowRoot = resolve(engineRoot, 'samples');
+const guidedPresets = Object.freeze({
+  'orders-baseline': {
+    label: 'Orders baseline',
+    workflow: 'guided-orders.json',
+    route: '/orders',
+    args: [],
+  },
+  'orders-recovery': {
+    label: 'Orders failure recovery',
+    workflow: 'guided-orders.json',
+    route: '/orders',
+    args: ['--evaluate'],
+  },
+});
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 export function scannerEnvironment(environment = process.env, defaultExecutable = chromium.executablePath(), fallback = join(tmpdir(), 'outoforder-c0-browsers')) {
@@ -107,6 +122,61 @@ export async function presetArgs(target, preset, disposable) {
   return args;
 }
 
+/** Guided QA accepts only the existing read-only demo workflows, never caller-supplied files or flags. */
+export function guidedArgs(target, preset, authorized) {
+  if (authorized !== true) throw new Error('Confirm that you are authorized to run guided QA on this local target.');
+  const url = new URL(validateTarget(target));
+  if (url.hostname !== '127.0.0.1' || !url.port || url.port === '0' || url.search || url.hash ||
+      !/^\/[A-Za-z0-9_/-]*$/.test(url.pathname)) {
+    throw new Error('Guided QA requires a canonical 127.0.0.1 URL with a port and a simple path.');
+  }
+  const definition = guidedPresets[preset];
+  if (!definition) throw new Error('Choose a supported guided workflow preset.');
+  if (url.pathname !== definition.route) throw new Error(`The ${definition.label} preset expects ${definition.route} on the local demo.`);
+  return ['guided', url.href, '--authorized-local-qa', '--workflow', resolve(guidedWorkflowRoot, definition.workflow), ...definition.args];
+}
+
+function guidedOutputDirectory(stdout) {
+  const match = /^(.+?)\s+\{/m.exec(stdout);
+  return match ? resolve(match[1].trim()) : undefined;
+}
+
+async function latestGuidedDirectory(root, since) {
+  try {
+    const candidates = [];
+    for (const entry of await readdir(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^guided-\d+$/.test(entry.name)) continue;
+      const path = join(root, entry.name);
+      const info = await stat(path);
+      if (info.mtimeMs >= since - 2_000) candidates.push({ path, time: info.mtimeMs });
+    }
+    return candidates.sort((a, b) => a.time - b.time).at(-1)?.path;
+  } catch {
+    return undefined;
+  }
+}
+
+function guidedFailureMessage(diagnostics) {
+  const lines = diagnostics.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const error = [...lines].reverse().find(line => /^Error:\s+\S/.test(line));
+  return (error ?? lines.at(-1) ?? '').slice(0, 500);
+}
+
+function screenshotReferences(value) {
+  const found = new Set();
+  const visit = (entry, depth) => {
+    if (depth > 12) return;
+    if (typeof entry === 'string') {
+      if (/^runs\/[^/]+\/screenshots\/[^/]+\.png$/i.test(entry)) found.add(entry);
+      return;
+    }
+    if (!entry || typeof entry !== 'object') return;
+    for (const child of Array.isArray(entry) ? entry : Object.values(entry)) visit(child, depth + 1);
+  };
+  visit(value, 0);
+  return found;
+}
+
 async function boundedFile(path, root, max, signature = false) {
   const canonicalRoot = await realpath(root);
   const canonical = await realpath(path);
@@ -127,6 +197,18 @@ async function reportFiles(job) {
     files.push({ name, value: JSON.parse(bytes.toString('utf8')) });
   }
   if (!Array.isArray(files[0].value.findings)) throw new Error('Detection output is incomplete.');
+  return files;
+}
+
+async function guidedReportFiles(job) {
+  if (!job.directory || !inside(await realpath(job.directory), await realpath(job.outputRoot))) throw new Error('Guided run directory is outside controlled output.');
+  const names = ['detection-report.json', 'scope.json'];
+  const files = [];
+  for (const name of names) {
+    const bytes = await boundedFile(join(job.directory, name), job.directory, maxJson);
+    files.push({ name, value: JSON.parse(bytes.toString('utf8')) });
+  }
+  if (!Array.isArray(files[0].value.findings)) throw new Error('Guided detection output is incomplete.');
   return files;
 }
 
@@ -179,7 +261,7 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
           return json(res, 400, { error: error.message || 'Invalid demo scan configuration.' });
         }
         const directory = join(outputRoot, `c4-${id}`);
-        const job = { id, target, preset, directory, outputRoot, state: 'queued', diagnostics: '', startedAt: new Date().toISOString() };
+        const job = { id, kind: 'scan', target, preset, directory, outputRoot, state: 'queued', diagnostics: '', startedAt: new Date().toISOString() };
         jobs.set(id, job);
         for (const [oldId, old] of jobs) {
           if (jobs.size <= maxRetainedJobs) break;
@@ -222,23 +304,92 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
         if (job.state === 'failed') return json(res, 500, { error: job.error || 'Scan could not start.' });
         return json(res, 202, { id, state: job.state });
       }
-      const match = /^\/api\/scans\/([^/]+)(?:\/(report|artifacts)(?:\/([^/]+))?)?$/.exec(path);
-      if (!match || !idPattern.test(match[1])) return json(res, 404, { error: 'Not found.' });
-      const job = jobs.get(match[1]);
-      if (!job) return json(res, 404, { error: 'Scan not found.' });
+      if (req.method === 'POST' && path === '/api/guided-runs') {
+        if (!allowedOrigins.has(req.headers.origin) || req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 403, { error: 'Allowed-origin JSON request required.' });
+        if (active) return json(res, 409, { error: 'A scan or guided run is already running.' });
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req) { size += chunk.length; if (size > 4096) return json(res, 413, { error: 'Request is too large.' }); chunks.push(chunk); }
+        let input;
+        try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'Invalid JSON.' }); }
+        if (!input || typeof input !== 'object' || Array.isArray(input) ||
+            Object.keys(input).some(key => !['target', 'authorized', 'preset'].includes(key))) return json(res, 400, { error: 'Invalid guided scan configuration.' });
+        if (input.authorized !== true) return json(res, 400, { error: 'Confirm that you are authorized to run guided QA on this local target.' });
+        let target;
+        let extraArgs;
+        try {
+          target = validateTarget(input.target);
+          extraArgs = guidedArgs(target, input.preset, true);
+        } catch (error) {
+          return json(res, 400, { error: error.message || 'Invalid guided scan configuration.' });
+        }
+        if (active) return json(res, 409, { error: 'A scan or guided run is already running.' });
+        const id = randomUUID();
+        active = id;
+        const job = { id, kind: 'guided', target, preset: input.preset, directory: undefined, outputRoot, state: 'queued', diagnostics: '', startedAt: new Date().toISOString() };
+        jobs.set(id, job);
+        for (const [oldId, old] of jobs) {
+          if (jobs.size <= maxRetainedJobs) break;
+          if (old.state !== 'queued' && old.state !== 'running') jobs.delete(oldId);
+        }
+        try {
+          await stat(cliPath);
+          const args = [cliPath, ...extraArgs];
+          const child = spawnScan(process.execPath, args, { cwd: engineRoot, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: scannerEnvironment() });
+          activeChild = child;
+          job.state = 'running';
+          let stdout = '';
+          const append = chunk => { job.diagnostics = (job.diagnostics + chunk.toString('utf8')).slice(-8192); };
+          child.stdout?.on('data', chunk => { stdout += chunk.toString('utf8'); append(chunk); });
+          child.stderr?.on('data', append);
+          const timer = setTimeout(() => { job.timedOut = true; stopChild(child); }, timeoutMs);
+          child.on('error', error => {
+            append(error.message);
+            if (!Number.isInteger(child.pid) && job.state === 'running') {
+              clearTimeout(timer);
+              job.state = 'failed';
+              job.error = `Guided QA could not start: ${error.message}`;
+              if (active === id) { active = undefined; activeChild = undefined; }
+            }
+          });
+          child.on('close', async code => {
+            clearTimeout(timer);
+            if (job.state === 'failed') return;
+            try {
+              if (job.timedOut) throw new Error('Guided QA timed out.');
+              if (code !== 0 && code !== 2) throw new Error(guidedFailureMessage(job.diagnostics) || `Guided QA exited with code ${code}.`);
+              const directory = guidedOutputDirectory(stdout) ?? await latestGuidedDirectory(job.outputRoot, Date.parse(job.startedAt));
+              if (!directory) throw new Error('Guided QA did not report an output directory.');
+              job.directory = await realpath(directory);
+              await guidedReportFiles(job);
+              job.state = 'completed';
+            } catch (error) {
+              job.state = 'failed';
+              job.error = error.message;
+            } finally { if (active === id) { active = undefined; activeChild = undefined; } }
+          });
+        } catch (error) { job.state = 'failed'; job.error = error.message; active = undefined; }
+        if (job.state === 'failed') return json(res, 500, { error: job.error || 'Guided QA could not start.' });
+        return json(res, 202, { id, state: job.state });
+      }
+      const match = /^\/api\/(scans|guided-runs)\/([^/]+)(?:\/(report|artifacts)(?:\/([^/]+))?)?$/.exec(path);
+      if (!match || !idPattern.test(match[2])) return json(res, 404, { error: 'Not found.' });
+      const job = jobs.get(match[2]);
+      if (job && (match[1] === 'guided-runs') !== (job.kind === 'guided')) return json(res, 404, { error: 'Scan not found.' });
+      if (!job) return json(res, 404, { error: match[1] === 'guided-runs' ? 'Guided run not found.' : 'Scan not found.' });
       if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed.' });
-      if (!match[2]) return json(res, 200, { id: job.id, target: job.target, state: job.state, diagnostics: job.diagnostics, error: job.error });
+      if (!match[3]) return json(res, 200, { id: job.id, target: job.target, preset: job.preset, state: job.state, diagnostics: job.diagnostics, error: job.error });
       if (job.state !== 'completed') return json(res, 409, { error: 'Report is not ready.' });
-      if (match[2] === 'report' && !match[3]) return json(res, 200, { id: job.id, files: await reportFiles(job) });
-      if (match[2] === 'artifacts' && match[3] && pngPattern.test(match[3])) {
-        const files = await reportFiles(job);
-        const references = new Set([...files[0].value.findings, ...(files[0].value.suspectedFindings ?? [])].flatMap(finding =>
-          [finding?.screenshots?.baseline, finding?.screenshots?.failing]));
-        const candidates = [`runs/c4-${job.id}/screenshots/${match[3]}`,
-          `${relative(engineRoot, job.directory).split(sep).join('/')}/screenshots/${match[3]}`];
+      const reportFilesForJob = () => job.kind === 'guided' ? guidedReportFiles(job) : reportFiles(job);
+      if (match[3] === 'report' && !match[4]) return json(res, 200, { id: job.id, files: await reportFilesForJob() });
+      if (match[3] === 'artifacts' && match[4] && pngPattern.test(match[4])) {
+        const files = await reportFilesForJob();
+        const references = screenshotReferences(files[0].value);
+        const candidates = [`runs/${basename(job.directory)}/screenshots/${match[4]}`,
+          `${relative(engineRoot, job.directory).split(sep).join('/')}/screenshots/${match[4]}`];
         if (!candidates.some(reference => references.has(reference))) return json(res, 404, { error: 'Screenshot is not referenced by this report.' });
-        if (!inside(await realpath(join(job.directory, 'screenshots')), await realpath(job.directory))) throw new Error('Screenshot directory is outside this scan.');
-        const bytes = await boundedFile(join(job.directory, 'screenshots', match[3]), join(job.directory, 'screenshots'), maxPng, true);
+        if (!inside(await realpath(join(job.directory, 'screenshots')), await realpath(job.directory))) throw new Error('Screenshot directory is outside this run.');
+        const bytes = await boundedFile(join(job.directory, 'screenshots', match[4]), join(job.directory, 'screenshots'), maxPng, true);
         res.writeHead(200, { 'content-type': 'image/png', 'content-length': bytes.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         return res.end(bytes);
       }

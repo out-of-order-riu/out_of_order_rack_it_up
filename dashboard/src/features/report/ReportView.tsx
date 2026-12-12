@@ -1,5 +1,6 @@
 import { severities, type CoverageSummary, type Finding, type Report } from './report';
 import { FindingCard } from '../../components/FindingCard';
+import { AgentExport } from './AgentExport';
 import { AiInsights } from './AiInsights';
 
 const scopeMethods = {
@@ -23,6 +24,11 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
       </p>}
       <p className="muted">Imported from {report.sources.join(', ')}</p>
       <p><strong>Run status</strong> · {detection?.status ?? 'No detection report'}</p>
+      {detection && <p><strong>Testing mode</strong> · {detection.workflow?.source === 'developer-supplied'
+        ? 'Guided QA - fixed local workflow'
+        : detection.workflow?.source === 'automatic'
+          ? 'Automatic discovery scan'
+          : 'Not recorded in this import'}</p>}
       {detection?.workflow && <p><strong>Workflow</strong> · {detection.workflow.message}</p>}
       {!!detection?.workflow?.reliability?.deliveries.length && <details className="diagnostics">
         <summary>Query delivery evidence</summary>
@@ -57,6 +63,7 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
         </dl>
       </details>}
     </div>
+    <AgentExport report={report} />
     <AiInsights report={report} open={open} />
     <section aria-labelledby="confirmed">
       <h2 id="confirmed">Confirmed bugs <span className="total">{confirmed.length}</span></h2>
