@@ -541,7 +541,8 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
           if (step.activateInput) {
             if (await loc.count() !== 1) throw new Error('Missing or ambiguous input');
             await loc.click(opt);
-            if (!(await loc.evaluate<boolean, undefined>('el => el === el.ownerDocument.activeElement', undefined, opt))) {
+            if (!(await loc.evaluate((el: { ownerDocument: { activeElement: unknown } }) =>
+              el === el.ownerDocument.activeElement, undefined, opt))) {
               throw new Error('Input focus moved after activation');
             }
           }
