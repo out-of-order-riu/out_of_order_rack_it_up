@@ -7,7 +7,10 @@ export type Evidence = {
   coverage: import('./report').CoverageSummary;
   counts: { confirmed: number; suspected: number; unclassified: number };
   modules?: Record<string, {status: string}>;
-  accessibility?: { violatedRules: number; incomplete: number };
+  accessibility?: {
+    violatedRules: number; incomplete: number; source?: 'axe-core'; scope?: string;
+    rulesWithViolations?: { id: string; impact?: string; count?: number }[];
+  };
   workflow: { reliability: { status: string | null; comparisons: number; ineligible: number } } | null;
   diagnostics: Record<string, number | null>;
   status: string | null;

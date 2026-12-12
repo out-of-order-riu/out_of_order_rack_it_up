@@ -528,3 +528,15 @@ test('planner separates accessibility only from unknown legacy coverage', async 
     await panel.getByText('Recorded journey coverage unknown').waitFor();
   });
 });
+
+test('planner offers local recovery without inventing an AI plan for zero journeys', async () => {
+  await withPage(async page => {
+    await page.route('**/api/adaption/coverage', route => route.fulfill({ status:502, json:{ error:'Invalid advice (shape)' } }));
+    await importFiles(page, [json('detection-report.json', { findings:[], coverage:{ journeys:[] } })]);
+    const panel = page.locator('.planner');
+    await panel.getByText('Analyze Coverage').click();
+    await panel.getByText(/deterministic fallback/).waitFor({ timeout:5000 });
+    assert.equal(await panel.getByText('Download QA Plan').count(), 0);
+    assert.equal(await page.getByRole('button',{name:'Download JSON'}).count(), 1);
+  });
+});

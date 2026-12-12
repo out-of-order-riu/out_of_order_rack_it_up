@@ -162,3 +162,49 @@ test('context needs explicit consent and stays in data, never instructions', asy
   }});
   assert.match(result.recommendations[0].expectation,/matching the latest query/);
 });
+
+test('Kanboard zero journeys accepts grounded advice and isolates rejection categories', async () => {
+  // Sanitized blind-request.json, including the empty journey projection.
+  const input = {
+    coverage: { known:true, journeys:0, evaluated:0, incomplete:0, unevaluated:0, skipped:0, excludedActions:0 },
+    detail: { reasons:{}, samples:[], omitted:0 },
+    counts: { confirmed:0, suspected:0, unclassified:0 },
+    diagnostics: { flaky:0, inconclusive:0, skippedUnsafe:0 }, status:null, workflow:null,
+  };
+  const valid = plan(input);
+  const result = await analyzeCoverage(input, { env, fetchImpl: async () => reply(valid) });
+  assert.equal(result.recommendations[0].reference, 'testing.coverage');
+  assert.equal(result.assessment, 'Evaluation completeness unknown');
+  for (const [reason, response] of [
+    ['completion', Response.json({ status:'incomplete' })],
+    ['JSON parsing', Response.json({ status:'completed', output_text:'private' })],
+    ['shape', reply({ extra:'private' })],
+    ['reference', reply({ recommendations:[{ ...valid.recommendations[0], reference:'private' }] })],
+    ['prose', reply({ recommendations:[{ ...valid.recommendations[0], check:'execute private' }] })],
+  ]) await assert.rejects(analyzeCoverage(input, { env, fetchImpl: async () => response }),
+    error => error.status === 502 && error.message.includes('(' + reason + ')') && !error.message.includes('private'));
+});
+
+test('Kanboard independent link-name audit retains only rule facts and requires relevant advice', async () => {
+  const violation = { id:'link-name', impact:'serious', count:16, targets:['private'], html:'private' };
+  const input = advisorEvidence({ ...plannerCases.accessibility, accessibility:{
+    source:'axe-core', scope:'independent page load, main document', incomplete:0, violations:[violation],
+  } });
+  const audit = input.accessibility;
+  assert.equal(audit.violatedRules, 1);
+  assert.deepEqual(audit.rulesWithViolations, [{ id:'link-name', impact:'serious', count:16 }]);
+  assert.deepEqual(advisorEvidence(input), input);
+  const item = plan(input).recommendations[0];
+  assert.throws(() => validateAdvice({ recommendations:[{ ...item, expectation:'Tab should focus the link.' }] }, input), /rule relevance/);
+  const output = await analyzeCoverage(input, { env, fetchImpl: async (_, options) => {
+    assert.doesNotMatch(options.body, /private|targets|attributes/);
+    return reply({ recommendations:[{ ...item, check:'Inspect links in the accessibility tree.',
+      expectation:'Each link should have an accessible name describing its purpose.' }] });
+  } });
+  assert.match(output.assessment, /reliability: not requested/);
+  assert.match(output.recommendations[0].basis, /link-name.*16 affected elements/);
+  const project = rows => advisorEvidence({ ...input, accessibility:{ ...audit, rulesWithViolations:rows } });
+  assert.doesNotMatch(JSON.stringify(project([{ id:'private', impact:'private' }])), /private/);
+  assert.throws(() => project([{ ...violation, count:-1 }]));
+  assert.throws(() => project(Array(7).fill(violation)));
+});

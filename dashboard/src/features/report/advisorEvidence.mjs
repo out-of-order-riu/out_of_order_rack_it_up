@@ -78,7 +78,31 @@ export function contextText(value) {
   return value.trim();
 }
 
-// Apply the same allowlist before each network boundary. No report strings or IDs.
+const knownRules = ['button-name','image-alt','label','link-name','document-title','html-has-lang'];
+function auditSummary(audit) {
+  const rows = audit.violations ?? audit.rulesWithViolations ?? [];
+  const violatedRules = count(Array.isArray(audit.violations) ? rows.length : audit.violatedRules);
+  if (!Array.isArray(rows) || rows.length > knownRules.length || rows.length > violatedRules) throw Error();
+  const rulesWithViolations = [];
+  for (const row of rows) {
+    if (!knownRules.includes(row?.id)) continue;
+    if (rulesWithViolations.some(rule => rule.id === row.id)) throw Error();
+    rulesWithViolations.push({
+      id: row.id,
+      ...(['minor','moderate','serious','critical'].includes(row.impact) && { impact: row.impact }),
+      ...(row.count != null && { count: count(row.count) }),
+    });
+  }
+  const scope = ['independent page load, main document','separate guided replay, main document'];
+  return {
+    violatedRules, incomplete: count(audit.incomplete),
+    ...(audit.source === 'axe-core' && { source: 'axe-core' }),
+    ...(scope.includes(audit.scope) && { scope: audit.scope }),
+    ...(rulesWithViolations.length && { rulesWithViolations }),
+  };
+}
+
+// Apply the same allowlist before each network boundary.
 export function advisorEvidence(input) {
   const { coverage, counts, diagnostics, workflow, status } = input.testing ?? input;
   const { modules, accessibility } = input;
@@ -98,10 +122,8 @@ export function advisorEvidence(input) {
   }
   return {
     ...(modules != null && { modules: Object.fromEntries(['workflow', 'reliability', 'accessibility'].map(outcome)) }),
-    ...(accessibility != null && { accessibility: {
-      violatedRules: count(Array.isArray(accessibility.violations) ? accessibility.violations.length : accessibility.violatedRules),
-      incomplete: count(accessibility.incomplete),
-    } }),
+    ...(accessibility != null && modules?.accessibility?.status !== 'not-requested' &&
+      { accessibility: auditSummary(accessibility) }),
     coverage: summary,
     ...(input.detail && { detail: validateDetail(input.detail, summary) }),
     counts: pick(counts, ['confirmed', 'suspected', 'unclassified']),

@@ -34,7 +34,11 @@ function observations(e: Evidence) {
       lines.push(e.detail.samples.length + ' journey samples · ' + e.detail.omitted + ' omitted from sample. Counts include all recorded journeys.');
     }
   }
-  if (e.accessibility) lines.push('Accessibility · ' + e.accessibility.violatedRules + ' rules with violations · ' + e.accessibility.incomplete + ' incomplete');
+  if (e.accessibility) {
+    lines.push('Accessibility · violated rules: ' + e.accessibility.violatedRules + ' · incomplete: ' + e.accessibility.incomplete);
+    for (const rule of e.accessibility.rulesWithViolations ?? [])
+      lines.push([rule.id, rule.impact, rule.count == null ? null : 'affected elements: ' + rule.count].filter(Boolean).join(' · '));
+  }
   return lines;
 }
 
@@ -156,6 +160,11 @@ function Planner({ report, evidence, mapping, lines }: {
       {loading ? 'Analyzing coverage…' : 'Analyze Coverage'}
     </button>
     {message && <p role="status">{message}</p>}
+    {message && !plan && evidence.coverage.known && evidence.coverage.journeys === 0 &&
+      evidence.modules?.workflow.status !== 'not-requested' && evidence.modules?.reliability.status !== 'not-requested' &&
+      <p><strong>Local coverage recovery · deterministic fallback</strong> — No journeys were recorded.
+        Choose one authorized read-only action. Record its starting state, sample input and exact expected visible result.
+        Compare manually and document any unsupported steps. No AI plan was generated.</p>}
     {plan && <div aria-live="polite">
       <h3>Proposed manual checks in priority order</h3>
       <p className="muted">{metrics}</p>

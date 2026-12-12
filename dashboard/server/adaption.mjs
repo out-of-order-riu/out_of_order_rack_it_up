@@ -2,6 +2,13 @@ import { advisorEvidence, contextText } from '../src/features/report/advisorEvid
 
 const failure = (status, message) => Object.assign(new Error(message), { status });
 
+// Fixed categories only. Never propagate model text or parser errors.
+class InvalidAdvice extends Error {}
+
+function hasLinkName(t) {
+  return t.accessibility?.rulesWithViolations?.some(rule => rule.id === 'link-name');
+}
+
 function assessment({ coverage: c, workflow, diagnostics: d, status, modules }) {
   if (modules) return Object.entries(modules)
     .map(([name, outcome]) => name + ': ' + outcome.status.replaceAll('-', ' ')).join(' · ');
@@ -54,9 +61,12 @@ export function priorities(t) {
   if (functional === 'unsupported') add('testing.modules.workflow','manual-only','Functional workflow unsupported');
   else if (['failed','partial','inconclusive'].includes(functional))
     add('testing.modules.workflow','expected-behavior','Functional workflow ' + functional);
+  const ruleDetails = (t.accessibility?.rulesWithViolations ?? []).map(rule =>
+    [rule.id, rule.impact, rule.count == null ? null : rule.count + ' affected elements'].filter(Boolean).join(' · '));
   if ((audit && audit !== 'not-requested') || (!audit && t.accessibility))
     add(t.accessibility ? 'testing.accessibility' : 'testing.modules.accessibility','accessibility',
-      'Accessibility ' + (audit ?? 'audit') + (t.accessibility ? ' · rules with violations: ' + t.accessibility.violatedRules : ''));
+      'Accessibility ' + (audit ?? 'audit') + (t.accessibility ? ' · rules with violations: ' + t.accessibility.violatedRules : '') +
+      (ruleDetails.length ? ' · ' + ruleDetails.join(', ') : ''));
   if (!items.length && (rel !== 'not-requested' || functional !== 'not-requested')) {
     if (t.coverage.evaluated || functional === 'completed')
       add(functional === 'completed' ? 'testing.modules.workflow' : 'testing.coverage','extend-coverage',
@@ -68,34 +78,39 @@ export function priorities(t) {
 
 function requireShape(value, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) throw Error();
+      Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) throw new InvalidAdvice('shape');
 }
 
 function prose(value) {
   if (typeof value !== 'string' || !value.trim() || value.length > 320 ||
-      /[<>$`{};|\\\x00-\x1f]|https?:|\b(?:curl|powershell|npm|sudo|bash|cmd|pass(?:ed|es)?|defect.free|all clear|fully covered|no (?:bugs|defects)|coverage is complete)\b/i.test(value)) throw Error();
+      /[<>$`{};|\\\x00-\x1f]|https?:|\b(?:curl|powershell|npm|sudo|bash|cmd|pass(?:ed|es)?|defect.free|all clear|fully covered|no (?:bugs|defects)|coverage is complete)\b/i.test(value)) throw new InvalidAdvice('prose');
   return value.trim();
 }
 
 export function validateAdvice(value, testing) {
   requireShape(value, ['recommendations']);
   const slots = priorities(testing);
-  if (!slots.length || !Array.isArray(value.recommendations) || slots.length !== value.recommendations.length) throw Error();
+  if (!slots.length || !Array.isArray(value.recommendations) || slots.length !== value.recommendations.length) throw new InvalidAdvice('shape');
   const recommendations = value.recommendations.map((item,i) => {
     const fields = ['check','expectation','prerequisite','uncertainty'];
     requireShape(item, ['reference','category', ...fields]);
     const slot = slots[i];
-    if (item.reference !== slot.reference || item.category !== slot.category) throw Error();
+    if (item.reference !== slot.reference || item.category !== slot.category) throw new InvalidAdvice('reference');
     const content = Object.fromEntries(fields.map(field => [field, prose(item[field])]));
     const text = Object.values(content).join(' ');
     if (!/\bshould\b/i.test(content.expectation) ||
-        /\b(?:confirmed|defects?|bugs?|passed|verified|engine supports|automatically|run tests|node|python|git|docker|wget|eval|javascript|execute|app is correct|tested successfully|no issues|fully tested|now supported|all tests|npx|pip|sh|zsh|terminal|chmod|rm|install)\b|[=&#/]/i.test(text)) throw Error();
+        /\b(?:confirmed|defects?|bugs?|passed|verified|engine supports|automatically|run tests|node|python|git|docker|wget|eval|javascript|execute|app is correct|tested successfully|no issues|fully tested|now supported|all tests|npx|pip|sh|zsh|terminal|chmod|rm|install)\b|[=&#/]/i.test(text)) throw new InvalidAdvice('prose');
     if ((slot.category === 'accessibility' || testing.modules?.reliability.status === 'not-requested') &&
-        /reliability|race condition|response order|reorder|perturbation|async/i.test(text)) throw Error();
-    if (slot.category !== 'accessibility' && /accessibility violation|axe-core/i.test(text)) throw Error();
+        /reliability|race condition|response order|reorder|perturbation|async/i.test(text)) throw new InvalidAdvice('module');
+    if (slot.category !== 'accessibility' && /accessibility violation|axe-core/i.test(text)) throw new InvalidAdvice('module');
     if (slot.category === 'repeatable-baseline' && slot.basis === 'baseline-unusable')
       content.uncertainty = 'The report does not identify why this baseline was unusable.';
-    if (slot.category === 'accessibility' && !/accessib|keyboard|focus|label|screen reader|contrast|alt text|tab key/i.test(text)) throw Error();
+    if (slot.category === 'accessibility' && !/accessib|keyboard|focus|label|screen reader|contrast|alt text|tab key/i.test(text)) throw new InvalidAdvice('prose');
+    if (slot.category === 'accessibility' && hasLinkName(testing) &&
+        (!/\blinks?\b/i.test(content.check + ' ' + content.expectation) ||
+         !/\baccessible names?\b/i.test(content.expectation) ||
+         !/purpose|destination|describ|meaningful|identify/i.test(content.expectation)))
+      throw new InvalidAdvice('rule relevance');
     return { ...slot, ...content };
   });
   return { recommendations };
@@ -123,7 +138,12 @@ export async function analyzeCoverage(input, { env = process.env, fetchImpl = fe
       method: 'POST', redirect: 'error', signal,
       headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
       body: JSON.stringify({
-        model, instructions, input: JSON.stringify({ testing, priorities: targets, context }),
+        model,
+        instructions: instructions + (hasLinkName(testing)
+          ? ' For link-name inspect links in the accessibility tree. The expectation must say each link should have an accessible name describing its purpose or destination.' : '') +
+          (testing.coverage.known && testing.coverage.journeys === 0 && !context && targets.some(t => t.category === 'expected-behavior')
+            ? ' With no journeys or context, ask for one safe read-only example, its input and exact visible result. Do not assume specific features.' : ''),
+        input: JSON.stringify({ testing, priorities: targets, context }),
         tools: [], agentic_memory: false, self_improvement: false, store: false, stream: false,
         max_output_tokens: 3000,
       }),
@@ -137,27 +157,33 @@ export async function analyzeCoverage(input, { env = process.env, fetchImpl = fe
       if (size > 256 * 1024) throw Error();
       chunks.push(chunk);
     }
-    data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+    catch { throw new InvalidAdvice('response JSON parsing'); }
   } catch (error) {
+    if (error instanceof InvalidAdvice) throw failure(502, 'Adaption returned invalid response JSON.');
     if (signal.aborted || error.name === 'TimeoutError') throw failure(504, 'Adaption timed out. Try again later.');
     throw failure(502, 'Adaption unavailable. Check bridge configuration and try again later.');
   }
   try {
-    if (data.status !== 'completed') throw Error();
+    if (data?.status !== 'completed') throw new InvalidAdvice('completion');
     const text = data.output_text ?? data.output.filter(item => item.type === 'message')
       .flatMap(item => item.content).filter(part => part.type === 'output_text').map(part => part.text).join('');
     if (typeof text !== 'string' || text.length > 8000) throw Error();
     // Some hosted models wrap the entire JSON object in a Markdown code block.
     const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(text.trim());
-    const advice = validateAdvice(JSON.parse(fenced?.[1] ?? text), testing);
-    if (JSON.stringify(advice).includes(key)) throw Error();
+    let parsed;
+    try { parsed = JSON.parse(fenced?.[1] ?? text); }
+    catch { throw new InvalidAdvice('JSON parsing'); }
+    const advice = validateAdvice(parsed, testing);
+    if (JSON.stringify(advice).includes(key)) throw new InvalidAdvice('privacy');
     const usage = {};
     for (const name of ['input_tokens', 'output_tokens', 'total_tokens'])
       if (Number.isSafeInteger(data.usage?.[name])) usage[name] = data.usage[name];
     const returned = data.model ?? model;
     const safeModel = typeof returned === 'string' && /^[a-z0-9._:/-]{1,120}$/i.test(returned) && !returned.includes(key);
     return { provider: 'Adaption', model: safeModel ? returned : 'Unavailable', assessment: scope, ...advice, latencyMs: Math.round(performance.now() - start), usage };
-  } catch {
-    throw failure(502, 'Adaption returned incomplete or invalid advice. The report is unchanged.');
+  } catch (error) {
+    const reason = error instanceof InvalidAdvice ? error.message : 'response shape';
+    throw failure(502, 'Adaption returned incomplete or invalid advice (' + reason + '). The report is unchanged.');
   }
 }
