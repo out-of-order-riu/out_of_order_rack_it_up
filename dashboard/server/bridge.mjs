@@ -33,6 +33,8 @@ const guidedPresets = Object.freeze({
     route: '/orders',
     args: ['--evaluate'],
   },
+  // Page-load axe-core check: no workflow file, no baseline, any simple path on the local target.
+  accessibility: { label: 'Accessibility only', accessibility: true },
 });
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -137,6 +139,7 @@ export function guidedArgs(target, preset, authorized) {
   }
   const definition = guidedPresets[preset];
   if (!definition) throw new Error('Choose a supported guided workflow preset.');
+  if (definition.accessibility) return ['a11y', url.href, '--authorized-local-qa'];
   if (url.pathname !== definition.route) throw new Error(`The ${definition.label} preset expects ${definition.route} on the local demo.`);
   return ['guided', url.href, '--authorized-local-qa', '--workflow', resolve(guidedWorkflowRoot, definition.workflow), ...definition.args];
 }

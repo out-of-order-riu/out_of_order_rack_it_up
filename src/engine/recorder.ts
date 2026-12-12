@@ -67,6 +67,6 @@ export function recordedPlan(url: string, raw: string, expectations: string) {
     const id = elementId(item.selectors);
     steps.push(type === 'click' ? {action:'click',id} : {action:'input',id,value:item.value});
   }
-  const assertion = fields(decode(expectations), ['expect','previousText']);
+  const assertion = fields(decode(expectations), ['expect','previousText','readOnlySearchForm']);
   return parseGuided(url, JSON.stringify({steps,...assertion}));
 }

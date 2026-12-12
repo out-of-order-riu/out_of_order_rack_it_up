@@ -189,3 +189,31 @@ test('axe stays independent and strips selectors and unknown fields from determi
   assert.doesNotMatch(evidence.json+evidence.markdown,/private-id|private-html/);
   assert.throws(()=>normalize({...fullReport,accessibility:{...accessibility,rules:['anything']}}));
 });
+
+test('standalone page-load accessibility reports keep module outcomes, provenance and rule evidence', () => {
+  const rules = ['button-name','image-alt','label','link-name','document-title','html-has-lang'];
+  const modules = {workflow:{status:'not-requested'},reliability:{status:'not-requested'},accessibility:{status:'completed'}};
+  const accessibility = {source:'axe-core',status:'completed',version:'4.14.1',scope:'page-load',rules,incomplete:1,
+    incompleteRules:['label'],passed:['link-name','document-title','html-has-lang'],inapplicable:1,
+    violations:[{id:'button-name',impact:'critical',count:2,targets:['#a','#b']}]};
+  const report = normalize({findings:[],accessibility,modules});
+  assert.equal(report.detection.status,'Accessibility only');
+  assert.equal(report.detection.accessibility.scope,'page-load');
+  const evidence = buildAgentEvidence(report);
+  const data = JSON.parse(evidence.json);
+  assert.equal(data.findings.length,0);
+  assert.equal(data.modules.workflow.status,'not-requested');
+  assert.deepEqual(data.accessibility.passed,accessibility.passed);
+  assert.deepEqual(data.accessibility.incompleteRules,['label']);
+  assert.match(data.accessibility.scope,/independent page load/);
+  assert.match(evidence.markdown,/## Module outcomes/);
+  assert.match(evidence.markdown,/- accessibility: completed/);
+  assert.match(evidence.markdown,/accessibility:button-name · critical · 2 affected/);
+  assert.doesNotMatch(evidence.json+evidence.markdown,/#a|#b/);
+  // Failed workflow with independent accessibility still round-trips, and inconsistent evidence is rejected.
+  const failed = normalize({findings:[],accessibility,modules:{...modules,workflow:{status:'unsupported',reason:'unsupported-or-unsafe-control'}}});
+  assert.equal(failed.detection.modules.workflow.status,'unsupported');
+  assert.throws(()=>normalize({findings:[],accessibility:{...accessibility,passed:['button-name']},modules}));
+  assert.throws(()=>normalize({findings:[],accessibility,modules:{...modules,accessibility:{status:'done'}}}));
+  assert.equal(normalize(fullReport).detection.modules,undefined);
+});

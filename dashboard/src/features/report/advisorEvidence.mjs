@@ -1,5 +1,7 @@
 // Apply the same allowlist before each network boundary. No report strings or IDs.
-export function advisorEvidence({ coverage, counts, diagnostics, workflow, status }) {
+export function advisorEvidence(input) {
+  const { coverage, counts, diagnostics, workflow, status } = input.testing ?? input;
+  const { modules, accessibility } = input;
   function count(n) {
     if (!Number.isSafeInteger(n) || n < 0 || n > 1e9) throw new Error('Invalid evidence count');
     return n;
@@ -12,7 +14,18 @@ export function advisorEvidence({ coverage, counts, diagnostics, workflow, statu
   if (summary.known && summary.evaluated + summary.incomplete + summary.unevaluated !== summary.journeys)
     throw new Error('Inconsistent coverage');
   const reliability = workflow?.reliability;
+  function outcome(name) {
+    const value = modules[name]?.status;
+    if (!['not-requested', 'unsupported', 'inconclusive', 'failed', 'partial', 'completed'].includes(value))
+      throw new Error('Invalid module outcome');
+    return [name, { status: value }];
+  }
   return {
+    ...(modules != null && { modules: Object.fromEntries(['workflow', 'reliability', 'accessibility'].map(outcome)) }),
+    ...(accessibility != null && { accessibility: {
+      violatedRules: count(Array.isArray(accessibility.violations) ? accessibility.violations.length : accessibility.violatedRules),
+      incomplete: count(accessibility.incomplete),
+    } }),
     coverage: summary,
     counts: pick(counts, ['confirmed', 'suspected', 'unclassified']),
     diagnostics: Object.fromEntries(['flaky', 'inconclusive', 'skippedUnsafe'].map(key =>

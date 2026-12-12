@@ -32,13 +32,23 @@ function text(value: unknown) {
   return value;
 }
 
+// Playwright text="..." is an exact, whitespace-normalized match; quotes and backslashes would end the string early.
+function textLocator(value: unknown) {
+  const exact = text(value);
+  check(!/["\\]/.test(exact), 'Expected result text cannot contain quotes or backslashes');
+  return 'text="' + exact + '" >> visible=true';
+}
+
 export function parseGuided(pageUrl: string, raw: string) {
   check(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/[A-Za-z0-9_/-]*(?:#\/[a-zA-Z0-9_/-]+(?:\?id=[a-zA-Z0-9_-]+)?)?$/.test(pageUrl) &&
     new URL(pageUrl).href === pageUrl, 'Guided QA requires a canonical loopback fixture URL with port');
   check(Buffer.byteLength(raw) <= 8192, 'Guided file too large');
   const parsed: unknown = JSON.parse(raw);
   const paired = !!parsed && typeof parsed === 'object' && 'previousText' in parsed;
-  const spec = record(parsed, paired ? ['steps','expect','previousText'] : ['steps','expect']);
+  // Opt-in contract: the fixture's search input lives in a same-origin GET form. See runner for the exact limits.
+  const searchForm = !!parsed && typeof parsed === 'object' && 'readOnlySearchForm' in parsed;
+  const spec = record(parsed, [...(paired ? ['steps','expect','previousText'] : ['steps','expect']), ...(searchForm ? ['readOnlySearchForm'] : [])]);
+  check(!searchForm || spec.readOnlySearchForm === true, 'readOnlySearchForm must be true when present');
   check(Array.isArray(spec.steps) && spec.steps.length >= 1 && spec.steps.length <= 8, 'Expected 1–8 steps');
   const steps: JourneyStep[] = spec.steps.map((item: unknown, i) => {
     const input = !!item && typeof item === 'object' && 'action' in item && item.action === 'input';
@@ -50,7 +60,9 @@ export function parseGuided(pageUrl: string, raw: string) {
       httpMethod: 'GET', ...(input ? {value: text(step.value)} : {})};
   });
   const key = spec.expect && typeof spec.expect === 'object' ? ('dialogClass' in spec.expect ? 'dialogClass' : 'class' in spec.expect ? 'class' : 'id') : 'id';
-  const expect = record(spec.expect, ['path',key,'text']);
+  // No id or class declared: find the result by its exact visible text (it must match exactly one visible element).
+  const byText = !!spec.expect && typeof spec.expect === 'object' && !['id','class','dialogClass'].some(k => k in (spec.expect as object));
+  const expect = record(spec.expect, byText ? ['path','text'] : ['path',key,'text']);
   check(typeof expect.path === 'string' && /^\/[A-Za-z0-9_-][A-Za-z0-9_/-]{0,127}$/.test(expect.path),
     'Expected local GET path');
   if (paired) {
@@ -61,7 +73,8 @@ export function parseGuided(pageUrl: string, raw: string) {
   }
   const journey: Journey = {id:'guided-qa', name:'Developer-supplied baseline', pageUrl,
     steps, template:'failure', priority:1};
-  return {journey, outcome:{...(paired ? {previousText:text(spec.previousText)} : {}),path:expect.path, selector:locator(expect), text:text(expect.text)}};
+  return {journey, outcome:{...(paired ? {previousText:text(spec.previousText)} : {}),path:expect.path, selector:byText ? textLocator(expect.text) : locator(expect), text:text(expect.text),
+    ...(searchForm ? {readOnlySearchForm:true} : {})}};
 }
 
 export function guidedEvidence(run: Pick<RunResult,'execution'|'screenshotPath'|'requestTimeline'>, plan: ReturnType<typeof parseGuided>) {

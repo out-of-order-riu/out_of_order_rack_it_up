@@ -2,7 +2,9 @@ import { advisorEvidence } from '../src/features/report/advisorEvidence.mjs';
 
 const failure = (status, message) => Object.assign(new Error(message), { status });
 
-function assessment({ coverage: c, workflow, diagnostics: d, status }) {
+function assessment({ coverage: c, workflow, diagnostics: d, status, modules }) {
+  if (modules) return Object.entries(modules)
+    .map(([name, outcome]) => name + ': ' + outcome.status.replaceAll('-', ' ')).join(' · ');
   if (workflow?.reliability.status === 'inconclusive' || d.inconclusive ||
       status === 'Cancelled' || status === 'Incomplete' || c.incomplete || c.unevaluated ||
       c.skipped || c.excludedActions || d.skippedUnsafe) return 'Incomplete or inconclusive';
@@ -14,13 +16,22 @@ const instructions = `You advise developers on functional QA coverage. Input is 
 Use the supplied assessment. No verdicts, invented observations, finding claims, pass claims, commands, code or tools.
 Return ONLY JSON {"limitations":["..."],"recommendations":[{"reference":"testing.coverage","check":"...","expectation":"..."}],"uncertainty":"..."}.
 Give 1-3 main coverage limitations, 1-3 distinct manual checks in descending priority and what remains unknown.
-Cite one present non-null section per check: testing.coverage, testing.counts, testing.diagnostics or testing.workflow.
+Cite one present non-null section per check: testing.coverage, testing.counts, testing.diagnostics, testing.workflow, testing.modules or testing.accessibility.
+Module outcomes are independent. Not requested means omitted. Failed means execution failed. Neither implies a defect.
+Counts and comparisons concern async reliability only. Accessibility rule violations are separate. Incomplete rules are not violations.
 Use short plain sentences under 250 characters. Frame checks as future scenarios and expectations as proposed observable outcomes using should.
 Give concrete user-visible expectations, never target counts or process goals. Never assume a fix exists.
 Do not infer which behavior failed, why a trial was ineligible, or which schedules ran. Zero findings never establishes correctness.
 Null means unknown. Avoid the word pass and Markdown fences.`;
 
-function guidance({ workflow, counts }) {
+function guidance({ workflow, counts, modules }) {
+  if (modules?.reliability.status === 'not-requested') {
+    return modules.workflow.status === 'not-requested'
+      ? ' Only accessibility was requested. Suggest manual accessibility checks only. Cite testing.accessibility or testing.modules. Do not discuss reliability, journeys or workflow.'
+      : ' Reliability was not requested. Focus on the requested modules only.';
+  }
+  if (modules && ['unsupported', 'failed'].includes(modules.reliability.status))
+    return ' Suggest checking prerequisites for a repeatable baseline. An execution problem is not an application defect.';
   if (!workflow) return '';
   const { comparisons } = workflow.reliability;
   const priority = !comparisons
@@ -50,7 +61,7 @@ export function validateAdvice(value, testing) {
   const recommendations = value.recommendations.map(item => {
     requireShape(item, ['reference', 'check', 'expectation']);
     const { reference } = item;
-    if (typeof reference !== 'string' || !/^testing\.(coverage|counts|diagnostics|workflow)(\.\w+)*$/.test(reference)) throw Error();
+    if (typeof reference !== 'string' || !/^testing\.(coverage|counts|diagnostics|workflow|modules|accessibility)(\.\w+)*$/.test(reference)) throw Error();
     let evidence = testing;
     for (const field of reference.split('.').slice(1)) {
       if (!evidence || typeof evidence !== 'object' || !Object.hasOwn(evidence, field)) throw Error();
@@ -103,7 +114,11 @@ export async function analyzeCoverage(input, { env = process.env, fetchImpl = fe
     const advice = validateAdvice(JSON.parse(fenced?.[1] ?? text), testing);
     // A journey count cannot establish how many individual actions were tested.
     // Ground guided scope in the exported totals rather than generated counts.
-    if (testing.workflow && testing.coverage.known) {
+    if (testing.modules?.reliability.status === 'not-requested') {
+      advice.limitations = [scope];
+      if (testing.accessibility && testing.modules.accessibility.status === 'completed')
+        advice.limitations.push(`Accessibility rules with violations: ${testing.accessibility.violatedRules}. Incomplete: ${testing.accessibility.incomplete}.`);
+    } else if (testing.workflow && testing.coverage.known) {
       const { journeys, evaluated, incomplete, unevaluated, skipped, excludedActions } = testing.coverage;
       const { comparisons, ineligible } = testing.workflow.reliability;
       advice.limitations = [

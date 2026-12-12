@@ -26,7 +26,9 @@ export function GuidedPanel({ session, busy, onRun }: {
       <div className="preset-summary" aria-live="polite">
         <h3>{selected.label} <span className="badge">{selected.behavior}</span></h3>
         <p>{selected.expected}</p>
-        <p className="muted">Expected page: <code>{selected.route}</code> on the authorized local demo. The workflow runs three baseline checks and stops at the first inconclusive replay.</p>
+        <p className="muted">{selected.id === 'accessibility'
+          ? 'Any authorized 127.0.0.1 page with a port. No workflow or baseline is run.'
+          : <>Expected page: <code>{selected.route}</code> on the authorized local demo. The workflow runs three baseline checks and stops at the first inconclusive replay.</>}</p>
       </div>
       <label htmlFor="guided-target">Target URL</label>
       <div className="scan-controls">

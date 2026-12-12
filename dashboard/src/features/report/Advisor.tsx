@@ -25,7 +25,7 @@ export function Advisor({ report }: { report: Report }) {
       const evidence = JSON.parse(buildAgentEvidence(report).json);
       const response = await fetch('/api/adaption/coverage', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(advisorEvidence(evidence.testing)), signal: controller.signal,
+        body: JSON.stringify(advisorEvidence(evidence)), signal: controller.signal,
       });
       const data = await response.json();
       if (controller.signal.aborted) return;

@@ -82,3 +82,31 @@ test('missing configuration never calls provider and failures stay local', async
   ]) await assert.rejects(analyzeCoverage(examples.partial, { env, fetchImpl }),
     error => error.status === status && !/private|fake-provider-key/.test(error.message));
 });
+
+test('independent module statuses survive both boundaries without reasons or raw audit data', async () => {
+  const modules = {
+    workflow: { status: 'not-requested' },
+    reliability: { status: 'not-requested', reason: 'private' },
+    accessibility: { status: 'completed' },
+  };
+  const input = {
+    testing: { ...examples.partial, workflow: null, coverage: { known: false } },
+    modules, accessibility: { violations: [{ targets: ['private'] }], incomplete: 0 },
+  };
+  for (const status of ['not-requested', 'unsupported', 'inconclusive', 'failed', 'partial', 'completed']) {
+    modules.reliability.status = status;
+    const safe = advisorEvidence(input);
+    assert.deepEqual(advisorEvidence(safe), safe);
+    assert.doesNotMatch(JSON.stringify(safe), /private/);
+    assert.equal(safe.counts.confirmed, 0);
+    assert.equal(safe.accessibility.violatedRules, 1);
+    const result = await analyzeCoverage(safe, { env, fetchImpl: async () => reply({
+      ...advice, recommendations: [{ ...suggestion, reference: 'testing.accessibility' }],
+    }) });
+    assert.ok(result.assessment.includes('reliability: ' + status.replaceAll('-', ' ')));
+    assert.match(result.assessment, /accessibility: completed/);
+    if (status === 'not-requested') assert.doesNotMatch(result.assessment, /failed|inconclusive/);
+  }
+  modules.reliability.status = 'private';
+  assert.throws(() => advisorEvidence(input));
+});
