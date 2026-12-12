@@ -31,6 +31,7 @@ program
   .option('--max-actions <n>', 'maximum actions to try', '50')
   .option('--out <dir>', 'output directory', 'runs')
   .option('--headed', 'show the browser window', false)
+  .option('--dependent', 'probe newly visible fixture controls (read-only IPv4 loopback only)', false)
   .option('--detect', 'after exploring, run Member 2 detection through the real browser', false)
   .option('--stretch', 'include hung-request and navigate-away detectors', false)
   .option('--api-probe <path>', 'GET path recorded as apiState (repeatable)', (v: string, prev: string[]) => [...prev, v], [] as string[])
@@ -43,7 +44,10 @@ program
   .option('--idempotent <labelOrSelector>', 'mark an action whose repeat must NOT create a second record, e.g. a checkout button (repeatable). Needed to CONFIRM double-submit.', (v: string, prev: string[]) => [...prev, v], [] as string[])
   .option('--bindings <file>', 'JSON file declaring explicit input/output semantic bindings for confirmation')
   .option('--allow-destructive', 'allow clicking logout/delete-style controls', false)
-  .action(async (url: string, opts: { out: string; headed: boolean; allowDestructive: boolean; maxDepth: string; maxActions: string; detect: boolean; stretch: boolean; apiProbe: string[]; seedUrl: string[]; resetUrl?: string; storageState?: string; environment: BackendEnvironment; disposableBackend: boolean; allowMutations: boolean; idempotent: string[]; bindings?: string }) => {
+  .action(async (url: string, opts: { dependent:boolean; out: string; headed: boolean; allowDestructive: boolean; maxDepth: string; maxActions: string; detect: boolean; stretch: boolean; apiProbe: string[]; seedUrl: string[]; resetUrl?: string; storageState?: string; environment: BackendEnvironment; disposableBackend: boolean; allowMutations: boolean; idempotent: string[]; bindings?: string }) => {
+    if (opts.dependent && (!/^http:\/\/127\.0\.0\.1:\d+\//.test(url) || opts.allowDestructive || opts.allowMutations)) {
+      throw new Error('Dependent discovery requires read-only loopback QA');
+    }
     const verdict = await verifyTarget(url, await loadToken());
     if (!verdict.allowed || !verdict.method || !verdict.origin) {
       console.error(verdict.reason);
@@ -111,6 +115,7 @@ program
     try {
       const result = await explore(browser, url, {
         maxDepth: Number(opts.maxDepth),
+        dependent:opts.dependent && !opts.allowMutations,
         maxActions: Number(opts.maxActions),
         // Discovery is strictly read-only even when --allow-mutations is enabled for detection.
         allowMutations: false,
@@ -171,10 +176,12 @@ program
   });
 
 program.command('guided <url>')
-  .description('Check one read-only local workflow in three fresh contexts (no fault injection)')
+  .description('Check a read-only loopback workflow and optionally evaluate failure recovery')
+  .option('--evaluate', 'evaluate a final-step GET abort through the detector', false)
+  .option('--storage-state <file>', 'existing synthetic fixture Playwright session')
   .requiredOption('--workflow <file>', 'local JSON fixture plan')
   .requiredOption('--authorized-local-qa', 'confirm permission for this disposable loopback fixture')
-  .action(async (url: string, opts: {workflow:string}) => {
+  .action(async (url: string, opts: {workflow:string; evaluate:boolean; storageState?:string}) => {
     const file = await open(opts.workflow, 'r');
     let raw: string;
     try {
@@ -199,21 +206,47 @@ program.command('guided <url>')
     const browser = await launch();
     try {
       const runner = createRunner({browser,origin:scope.origin,outDir,limiter,
-        allowMutations:false, resetUrl:null, guidedOutcome:plan.outcome, crashRetries:0});
-      const checks = [];
-      for (let i=0; i<3; i++) {
+        storageState:opts.storageState, allowMutations:false, resetUrl:null, guidedOutcome:plan.outcome, crashRetries:0});
+      const checks: ReturnType<typeof guidedEvidence>[] = [];
+      const trials: {status?:string; applied:boolean; screenshot:string}[] = [];
+      const report = opts.evaluate ? await runDetectionEngine({baseUrl:url,exploredAt:new Date().toISOString(),actions:[]},
+        async (journey,p,context) => {
+          const run = await runner(journey,p,context);
+          if (p.kind === 'none') {
+            const evidence = guidedEvidence(run,plan);
+            checks.push(evidence);
+            if (evidence.reason !== 'observed' && run.execution?.status === 'ok') {
+              run.execution.status = 'replay-failed';
+              run.execution.failureReason = evidence.reason;
+            }
+          } else {
+            trials.push({status:run.execution?.status,applied:run.execution?.perturbationApplied === true,
+              screenshot:run.screenshotPath});
+          }
+          return run;
+        }, {
+          guidedFailure:{journey:plan.journey,path:plan.outcome.path},
+          executorSupportsCancellation:true, safetyPolicy:{allowMutations:false,allowedOrigins:[scope.origin]},
+          budget:{executionTimeoutMs:15000,maxTotalExperiments:16},
+        }) : undefined;
+      for (let i=0; !report && i<3; i++) {
         const run = await runner(plan.journey,{kind:'none'});
         const evidence = guidedEvidence(run,plan);
         checks.push(evidence);
         if (evidence.reason !== 'observed') break;
       }
       const observed = checks.filter(c=>c.reason === 'observed').length;
-      const workflow = {source:'developer-supplied', discovered:0, attempted:checks.length,
+      const detail = report?.coverage?.journeys[0];
+      const reliability = report ? {
+        mode:'abort', trials, ineligible:detail?.ineligiblePerturbations ?? 0, comparisons:detail?.completedComparisons ?? 0,
+        status:detail?.disposition === 'evaluated' && detail.completedComparisons > 0 ? 'evaluated':'inconclusive',
+      } : undefined;
+      const workflow = {source:'developer-supplied',reliability, discovered:0, attempted:checks.length,
         evaluation:observed === 3 ? 'completed' : 'inconclusive',
         replays:checks.filter(c=>c.replay).length, observed, reason:checks.at(-1)?.reason, checks};
-      await writeFile(resolve(outDir,'detection-report.json'),JSON.stringify({findings:[],workflow},null,2) + '\n');
+      await writeFile(resolve(outDir,'detection-report.json'),JSON.stringify({findings:[],...report,workflow},null,2) + '\n');
       console.log(outDir, workflow);
-      if (observed !== 3) process.exitCode = 2;
+      if (observed !== 3 || reliability?.status === 'inconclusive') process.exitCode = 2;
     } finally { await close(browser); }
   });
 

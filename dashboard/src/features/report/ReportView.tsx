@@ -24,7 +24,12 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
       <p className="muted">Imported from {report.sources.join(', ')}</p>
       <p><strong>Run status</strong> · {detection?.status ?? 'No detection report'}</p>
       {detection?.workflow && <p><strong>Workflow</strong> · {detection.workflow.message}</p>}
-      {detection && detection.workflow?.source !== 'developer-supplied' && <p><strong>Detector checks</strong> · {coverageText(detection.coverage)}</p>}
+      {detection?.workflow?.shots.some(s=>report.images?.[s]) && <details>
+        <summary>Workflow screenshots</summary>
+        {detection.workflow.shots.map((s,i)=>report.images?.[s] && <a key={i} href={report.images[s]} target="_blank" rel="noopener noreferrer">
+          <img width="240" src={report.images[s]} alt={'Workflow evidence '+(i+1)} /></a>)}
+      </details>}
+      {detection && (detection.workflow?.source !== 'developer-supplied' || detection.workflow.reliability) && <p><strong>Detector checks</strong> · {coverageText(detection.coverage)}</p>}
       {detection?.workflow?.source !== 'developer-supplied' && <p className="muted">Mode · {assistanceText[report.assistance]}</p>}
       {exploration && <p className="muted">
         Explored <time dateTime={exploration.exploredAt}>{exploration.exploredAt}</time> · {exploration.actions} actions · {exploration.asyncActions} async

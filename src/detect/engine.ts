@@ -60,6 +60,8 @@ import {
 } from './sanitize.js';
 
 export interface EngineOptions {
+  /** Single verified, read-only final-step failure check. */
+  guidedFailure?: { journey: Journey; path: string };
   baselineCount?: number;
   confirmRuns?: number;
   maxJourneysPerPage?: number;
@@ -126,11 +128,11 @@ type CoverageStop = 'deadline' | 'cancelled' | 'unsafe-overlap' | 'budget';
 
 interface JourneyCoverage {
   workflow?: {
-    source: 'automatic';
+    source: 'automatic' | 'developer-supplied';
     attempted: boolean;
     completedReplays: number;
-    expectedBehavior: 'unspecified';
-    evaluation: 'inconclusive';
+    expectedBehavior: 'unspecified' | 'observed' | 'missing';
+    evaluation: 'inconclusive' | 'evaluated';
   };
   journeyId: string;
   disposition: 'not-started' | 'unsafe' | 'baseline-unusable' | 'no-correctness-checks' | 'evaluated' | 'partial';
@@ -1036,7 +1038,14 @@ export async function runDetectionEngine(
     }
   };
 
-  const journeys = generateJourneys(explore.actions, {
+  const guided = options.guidedFailure;
+  if (guided && (!/^http:\/\/127\.0\.0\.1:/.test(explore.baseUrl) ||
+    guided.journey.pageUrl !== explore.baseUrl || guided.journey.template !== 'failure' ||
+    safetyPolicy.allowMutations || guided.journey.steps.length > 8 ||
+    guided.journey.steps.some(step=>step.httpMethod !== 'GET' || !['click','input'].includes(step.action)))) {
+    throw new Error('Invalid guided evaluation');
+  }
+  const journeys = guided ? [guided.journey] : generateJourneys(explore.actions, {
     maxPerPage: maxJourneysPerPage,
   });
   for (const action of explore.actions) {
@@ -1058,8 +1067,8 @@ export async function runDetectionEngine(
   for (const journey of journeys) {
     const journeyCoverage: JourneyCoverage = {
       workflow: {
-        source: 'automatic', attempted: false, completedReplays: 0,
-        expectedBehavior: 'unspecified', evaluation: 'inconclusive',
+        source: guided ? 'developer-supplied' : 'automatic', attempted: false, completedReplays: 0,
+        expectedBehavior: guided ? 'missing' : 'unspecified', evaluation: 'inconclusive',
       },
       journeyId: sanitizeText(journey.id, sanitizationOpts),
       disposition: 'not-started',
@@ -1194,6 +1203,7 @@ export async function runDetectionEngine(
       continue;
     }
 
+    if (guided && journeyCoverage.workflow) journeyCoverage.workflow.expectedBehavior = 'observed';
     const baselineRef = baselines[0];
     if (!baselineRef) continue;
 
@@ -1465,7 +1475,8 @@ export async function runDetectionEngine(
     }
 
     // 4. Plan perturbations scoped to journey template, exploration strategy, and budgets
-    const useAdaptive = explorationStrategy === 'adaptive';
+    const targetOnly = guided || journey.id.startsWith('dependent-');
+    const useAdaptive = !targetOnly && explorationStrategy === 'adaptive';
     const rawPerturbations = planPerturbations(journey, baselineRef, {
       includeBaselines: false,
       maxReorderPerturbations: useAdaptive ? 0 : maxReorderExperiments,
@@ -1479,7 +1490,12 @@ export async function runDetectionEngine(
       telemetryOut: explorationTelemetry,
     });
 
-    const staticPerturbations = rawPerturbations.filter((p) => {
+    // Never perturb a setup step. Identity recurrence and safety still gate dispatch below.
+    const candidates = targetOnly ? baselineRef.requestTimeline.filter(ev =>
+      ev.stepIndex === journey.steps.length - 1 && ev.method === 'GET' &&
+      (!guided || new URL(ev.url, journey.pageUrl).pathname === guided.path)) : [];
+    const target = candidates.length === 1 ? candidates[0] : undefined;
+    const staticPerturbations: Perturbation[] = targetOnly ? [] : rawPerturbations.filter((p) => {
       if (p.kind === 'hang') return journey.template === 'failure';
       if (p.kind === 'navigate-away') return journey.template === 'click-then-navigate';
       return true;
@@ -1495,6 +1511,12 @@ export async function runDetectionEngine(
       : undefined;
 
     const baselineIdentities = assignRequestIdentities(baselineRef.requestTimeline);
+    if (targetOnly) {
+      const key = baselineIdentities.find((_, i)=>baselineRef.requestTimeline[i] === target)?.key;
+      if (target && key && maxFaultExperiments > 0) {
+        staticPerturbations.push({ kind:'fail', mode:'abort', requestIndex:target.index, requestIdentityKey:key });
+      } else journeyCoverage.ineligiblePerturbations++;
+    }
     const recurringKeys = recurringIdentityKeys(baselineRef, baselines);
     const idByIdx = new Map<number, string>();
     for (let i = 0; i < baselineRef.requestTimeline.length; i += 1) {
@@ -1986,6 +2008,8 @@ export async function runDetectionEngine(
     journeyCoverage.disposition = journeyCoverage.unresolvedConfirmations || (completed > 0 && hasGaps)
       ? 'partial'
       : completed === 0 ? 'no-correctness-checks' : 'evaluated';
+    if (guided && journeyCoverage.workflow && journeyCoverage.disposition === 'evaluated' &&
+        journeyCoverage.completedComparisons > 0) journeyCoverage.workflow.evaluation = 'evaluated';
   }
 
   if (outputPath) {

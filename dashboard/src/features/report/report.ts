@@ -249,7 +249,7 @@ function workflowSummary(value: unknown, path: string) {
   const observed = count(data.observed, path);
   if (source === 'automatic') {
     if (observed || data.evaluation !== 'inconclusive' || data.reason !== 'no-declared-outcome') invalid(path, 'automatic workflow diagnostics');
-    return { source, message: `Automatic · ${discovered} interactions discovered · ${attempted} journeys attempted · ${replays} baseline replays completed. Workflow evaluation inconclusive. No explicit outcome supplied.` };
+    return { source, reliability:undefined, shots:[] as string[], message: `Automatic · ${discovered} interactions discovered · ${attempted} journeys attempted · ${replays} baseline replays completed. Workflow evaluation inconclusive. No explicit outcome supplied.` };
   }
   const checks = list((entry,p) => {
     const check = object(entry,p);
@@ -258,7 +258,10 @@ function workflowSummary(value: unknown, path: string) {
     if (reason === 'observed' && (!replay || check.status !== 'ok' || check.requestCount !== 1 ||
         check.changed !== true || count(check.requestStatus,p) < 200 || count(check.requestStatus,p) >= 300 ||
         count(check.requestStep,p) + 1 !== check.step)) invalid(p,'successful baseline evidence');
-    return {reason, replay, step:field(check,'step',p,count)};
+    return {reason, replay, step:field(check,'step',p,count),
+      previous:field(check,'previousObserved',p,boolean),
+      blocked:field(check,'blockedMutation',p,boolean), screenshot:field(check,'screenshot',p,string)};
+
   })(data.checks,path);
   const last = checks.at(-1);
   if (data.evaluation !== (observed === 3 ? 'completed' : 'inconclusive') || !last || discovered || checks.length !== attempted || attempted > 3 ||
@@ -266,7 +269,27 @@ function workflowSummary(value: unknown, path: string) {
       checks.filter(c=>c.reason === 'observed').length !== observed) invalid(path,'consistent guided evidence');
   const result = observed === 3 ? 'Evaluation completed' :
     `Evaluation inconclusive · ${last.reason.replaceAll('-', ' ')}${last.step ? ' at step '+last.step : ''}`;
-  return {source, message: `Developer-supplied baseline · ${attempted} attempted · ${replays} replays completed · expected behavior observed ${observed}/3. ${result}. No fault injection.`};
+  const reliability = field(data,'reliability',path,(value,p)=>{
+    const info = object(value,p);
+    choice('abort')(info.mode,p);
+    const status = choice('evaluated','inconclusive')(info.status,p);
+    const comparisons = count(info.comparisons,p);
+    const trials = list((entry,q)=>{
+      const item = object(entry,q);
+      return { applied:boolean(item.applied,q), screenshot:string(item.screenshot,q) };
+    })(info.trials,p);
+    if (status==='evaluated' && (observed!==3 || !comparisons || !trials[0]?.applied)) invalid(p,'applied fault and completed comparison');
+    return {status,comparisons,trials,ineligible:count(info.ineligible,p)};
+  });
+  const shots = [...checks,...(reliability?.trials ?? [])].flatMap(c=>c.screenshot?[c.screenshot]:[]);
+  const baseline = 'Developer-supplied baseline · '+attempted+' attempted · '+replays+' replays completed · expected behavior observed '+observed+'/3. ';
+  const note = last.blocked ? 'A mutation was blocked. ' : last.previous ? 'Previous result observed. ' : '';
+  const message = baseline + note + (reliability
+    ? (observed===3?'Baseline completed. ':result+'. ')+'GET abort · '+reliability.status+' · '+
+      reliability.comparisons+' comparisons · '+reliability.trials.filter(t=>t.applied).length+' applied attempts'+
+      (reliability.ineligible?' · target ineligible':'')
+    : result+'. No fault injection.');
+  return {source, message, shots, reliability};
 }
 
 
@@ -287,14 +310,21 @@ function detection(value: Fields, path: string) {
   const stats = field(value, 'stats', path, object);
   const detail = field(value, 'coverage', path, coverage);
   const workflow = field(value, 'workflow', path, workflowSummary);
-  if (workflow?.source === 'developer-supplied' && (alias?.length || confirmed?.length || suspected?.length)) {
+  if (workflow?.reliability) {
+    const check = detail?.journeys[0];
+    if (!check || detail?.journeys.length !== 1 || check.completedComparisons !== workflow.reliability.comparisons ||
+        (workflow.reliability.status === 'evaluated' && check.disposition !== 'evaluated')) {
+      invalid(path, 'guided reliability matching detector coverage');
+    }
+  }
+  if (workflow?.source === 'developer-supplied' && !workflow.reliability && (alias?.length || confirmed?.length || suspected?.length)) {
     invalid(path, 'guided baseline without detector findings');
   }
   return {
     workflow,
     coverage: summarizeCoverage(detail),
     findings: [...(confirmed ?? alias ?? []), ...(suspected ?? [])],
-    status: workflow?.source === 'developer-supplied' ? 'Guided baseline' : cancelled ? 'Cancelled' : exhausted || halted ? 'Incomplete' : 'Completion unknown',
+    status: workflow?.reliability ? 'Guided reliability · '+workflow.reliability.status : workflow?.source === 'developer-supplied' ? 'Guided baseline' : cancelled ? 'Cancelled' : exhausted || halted ? 'Incomplete' : 'Completion unknown',
     runs: stats && field(stats, 'totalRunsExecuted', `${path}.stats`, count),
     durationMs: stats && field(stats, 'durationMs', `${path}.stats`, measure),
     diagnostics: {
@@ -462,6 +492,7 @@ export async function openReport(files: readonly File[]) {
   const report = normalizeReport(data);
   const references = new Set(report.detection?.findings.flatMap(item =>
     [item.screenshots?.baseline, item.screenshots?.failing].filter((value): value is string => !!value)) ?? []);
+  for (const shot of report.detection?.workflow?.shots ?? []) references.add(shot);
   const images: Record<string, string> = {};
   const names = new Set<string>();
   for (const file of imageFiles) {

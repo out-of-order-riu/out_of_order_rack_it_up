@@ -116,13 +116,15 @@ export function generateJourneys(
 
   for (const [pageUrl, pageActions] of byPage.entries()) {
     const asyncActions = pageActions.filter((a) => a.async && !a.prefix?.length);
-    for (const action of pageActions.filter(a=>a.prefix?.length && a.async && a.httpMethod==='GET').slice(0,maxPerPage)) {
-      allJourneys.push({id:'dependent-'+slugify(action.id), name:'Dependent interaction '+action.label,
+    const pageJourneys: Journey[] = [];
+    for (const action of pageActions.filter(a=>a.prefix?.length && a.async && a.httpMethod==='GET')) {
+      if (!/^http:\/\/127\.0\.0\.1:/.test(pageUrl) || !Array.isArray(action.prefix) ||
+          action.prefix.length > 3 || action.prefix.some(s=>!['input','click'].includes(s.action) ||
+            s.httpMethod !== 'GET' || !s.selector || s.url !== undefined)) continue;
+      pageJourneys.push({id:'dependent-'+slugify(action.id), name:'Dependent interaction '+action.label,
         pageUrl, template:'failure', priority:55, steps:[{action:'goto',url:pageUrl}, ...(action.prefix ?? []),actionToStep(action)]});
     }
-    if (asyncActions.length === 0) {
-      continue;
-    }
+
 
     // Sort async actions so overlapping actions are prioritized deterministically.
     const sortedAsync = [...asyncActions].sort((a, b) => {
@@ -134,8 +136,6 @@ export function generateJourneys(
     });
 
     const pageLinks = pageActions.filter((a) => a.kind === 'link');
-    const pageJourneys: Journey[] = [];
-
     // 1. Template: rapid-reinput (async inputs -> type short then longer value)
     for (const action of sortedAsync) {
       if (action.kind !== 'input') {

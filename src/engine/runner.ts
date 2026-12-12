@@ -30,7 +30,7 @@ import {
 } from './scope.js';
 
 export interface RunnerOptions {
-  guidedOutcome?: { selector: string; text: string };
+  guidedOutcome?: { path:string; previousText?:string; selector: string; text: string };
   browser: Browser;
   /** Verified origin. Out-of-scope requests are blocked before reaching external origins. */
   origin: string;
@@ -883,18 +883,17 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
         const body = async (): Promise<void> => {
           const steps = journey.steps;
           const outcome = options.guidedOutcome;
-          const matchesOutcome = async () => {
+          const matchesOutcome = async (expected = outcome?.text) => {
             if (!outcome) return false;
             const target = pg.locator(outcome.selector);
             return await target.count() === 1 && await target.isVisible() &&
-              (await target.innerText({timeout:1000})).trim() === outcome.text;
+              (await target.innerText({timeout:1000})).trim() === expected;
           };
           if (steps[0]?.action !== 'goto') {
             await pg.goto(journey.pageUrl, { waitUntil: 'load', timeout: 10_000 });
           }
           for (let i = 0; i < steps.length; i += 1) {
             if (st.aborted || ctx?.signal?.aborted) break;
-            st.currentStep = i;
             if (outcome) {
               notes.step = i + 1;
               const step = steps[i];
@@ -908,17 +907,28 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
                 label: [el.textContent, el.id, el.getAttribute('aria-label'), el.getAttribute('title')].join(' '),
                 button: el.tagName === 'BUTTON' && !el.form,
                 field: el.tagName === 'INPUT' && ['text','search'].includes(el.type) &&
-                  !el.form && !el.autocomplete,
+                  !el.form && (!el.autocomplete || el.autocomplete === 'off'),
                 writable: el.tagName === 'INPUT' && !el.readOnly,
               }));
               if (isDestructive(info.label) || !(step.action === 'click' ? info.button || info.field : info.field && info.writable)) {
                 throw new Error('Unsupported or unsafe guided control');
+              }
+              if (i === steps.length - 1 && outcome.previousText) {
+                const until = Date.now()+3500;
+                while (!st.isAborted() && Date.now()<until && !await matchesOutcome(outcome.previousText)) {
+                  await sleepAbortable(80,st,ctx?.signal);
+                }
+                const previous = st.timeline.filter(e=>e.method==='GET' && e.stepIndex===i-1 &&
+                  new URL(e.url).pathname===outcome.path && e.completed && e.status===200);
+                notes.previousObserved = previous.length===1 && await matchesOutcome(outcome.previousText);
+                if (!notes.previousObserved) throw new Error('Previous result not observed');
               }
               if (i === steps.length - 1) {
                 if (await matchesOutcome()) throw new Error('Outcome already present');
                 notes.targetStart = st.counter;
               }
             }
+            st.currentStep = i;
             await doStep(pg, steps[i] as JourneyStep, i, perturbation, notes, st, ctx?.signal);
           }
           if (st.aborted || ctx?.signal?.aborted) return;
@@ -1013,7 +1023,15 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               break;
           }
           await settle(st, 2000, ctx?.signal);
-          if (outcome) notes.changed = await matchesOutcome();
+          if (outcome) {
+            if (perturbation.kind === 'none') {
+              const until = Date.now() + 2500;
+              while (!st.isAborted() && Date.now() < until && !await matchesOutcome()) {
+                await sleepAbortable(100, st, ctx?.signal);
+              }
+            }
+            notes.changed = await matchesOutcome();
+          }
         };
 
         let timer: NodeJS.Timeout | undefined;
@@ -1052,7 +1070,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
         } catch (err) {
           if (!st.cancelled) {
             status = 'replay-failed';
-            failureReason = `Step ${options.guidedOutcome ? st.currentStep + 1 : st.currentStep} failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`;
+            failureReason = `Step ${options.guidedOutcome ? String(notes.step) : st.currentStep} failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`;
           }
         } finally {
           clearTimeout(timer);

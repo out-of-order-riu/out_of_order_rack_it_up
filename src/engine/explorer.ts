@@ -294,6 +294,7 @@ export async function explore(
         try {
           page = await openPage(next.url);
           for (const prior of prefix) {
+            await page.locator(prior.selector ?? '').waitFor({state:'visible',timeout:2000});
             const live = (await page.evaluate<Candidate[]>(COLLECT_SCRIPT)).find(x=>x.selector===prior.selector);
             if (!live || live.inForm || isDestructive(live.text) || live.text !== prior.label ||
               (prior.action === 'input' ? !['text','search',''].includes(live.type) :
@@ -301,6 +302,13 @@ export async function explore(
             const loc = page.locator(live.selector);
             await loc.click({timeout:2000});
             if (prior.action === 'input') await loc.fill(prior.value ?? '',{timeout:2000});
+          }
+          if (prefix.length) {
+            const target = page.locator(c.selector);
+            await target.waitFor({state:'visible',timeout:2000});
+            const live = (await page.evaluate<Candidate[]>(COLLECT_SCRIPT)).find(x=>x.selector===c.selector);
+            if (!live || live.inForm || live.type !== c.type || live.tag !== c.tag || live.text !== c.text ||
+                isDestructive(live.text)) throw new Error('Dependent control changed');
           }
           const t0 = Date.now();
           const open = new Map<object, Seen>();
@@ -339,6 +347,7 @@ export async function explore(
             }
           }
         } catch (err) {
+          if (prefix.length) continue;
           log(`action failed (${c.selector}): ${err instanceof Error ? err.message : String(err)}`);
         } finally {
           activeBlockedRecorder = undefined;

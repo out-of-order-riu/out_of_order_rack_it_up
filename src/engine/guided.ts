@@ -18,37 +18,55 @@ function id(value: unknown) {
   return '#' + value;
 }
 
+function locator(data: Record<string, unknown>) {
+  if ('dataId' in data) return 'button[data-id="' + id(data.dataId).slice(1) + '"]:visible';
+  if ('dialogClass' in data) return '[role=dialog]:visible .' + id(data.dialogClass).slice(1) + ':visible';
+  if ('class' in data) return '.' + id(data.class).slice(1) + ':visible';
+  return id(data.id);
+}
+
 function text(value: unknown) {
   check(typeof value === 'string' && /^[\x20-\x7e]{1,100}$/.test(value) && value.trim(), 'Invalid fixture text');
   return value;
 }
 
 export function parseGuided(pageUrl: string, raw: string) {
-  check(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/[A-Za-z0-9_/-]*$/.test(pageUrl) &&
+  check(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/[A-Za-z0-9_/-]*(?:#\/[a-zA-Z0-9_/-]+(?:\?id=[a-zA-Z0-9_-]+)?)?$/.test(pageUrl) &&
     new URL(pageUrl).href === pageUrl, 'Guided QA requires a canonical loopback fixture URL with port');
   check(Buffer.byteLength(raw) <= 8192, 'Guided file too large');
-  const spec = record(JSON.parse(raw), ['steps','expect']);
+  const parsed: unknown = JSON.parse(raw);
+  const paired = !!parsed && typeof parsed === 'object' && 'previousText' in parsed;
+  const spec = record(parsed, paired ? ['steps','expect','previousText'] : ['steps','expect']);
   check(Array.isArray(spec.steps) && spec.steps.length >= 1 && spec.steps.length <= 8, 'Expected 1–8 steps');
   const steps: JourneyStep[] = spec.steps.map((item: unknown, i) => {
     const input = !!item && typeof item === 'object' && 'action' in item && item.action === 'input';
-    const step = record(item, input ? ['action','id','value'] : ['action','id']);
+    const key = item && typeof item === 'object' && 'dataId' in item ? 'dataId'
+      : item && typeof item === 'object' && 'class' in item ? 'class' : 'id';
+    const step = record(item, input ? ['action',key,'value'] : ['action',key]);
     check(input || step.action === 'click', 'Only click and input supported');
-    return {action: input ? 'input' : 'click', selector: id(step.id), actionId: 'guided-'+String(i),
+    return {action: input ? 'input' : 'click', selector: locator(step), actionId: 'guided-'+String(i),
       httpMethod: 'GET', ...(input ? {value: text(step.value)} : {})};
   });
-  const expect = record(spec.expect, ['path','id','text']);
+  const key = spec.expect && typeof spec.expect === 'object' ? ('dialogClass' in spec.expect ? 'dialogClass' : 'class' in spec.expect ? 'class' : 'id') : 'id';
+  const expect = record(spec.expect, ['path',key,'text']);
   check(typeof expect.path === 'string' && /^\/[A-Za-z0-9_-][A-Za-z0-9_/-]{0,127}$/.test(expect.path),
     'Expected local GET path');
+  if (paired) {
+    const prior = steps.at(-2);
+    const final = steps.at(-1);
+    check(prior?.action === 'input' && final?.action === 'input' && prior.selector === final.selector &&
+      prior.value !== final.value && spec.previousText !== expect.text, 'Expected distinct consecutive inputs and outputs');
+  }
   const journey: Journey = {id:'guided-qa', name:'Developer-supplied baseline', pageUrl,
     steps, template:'failure', priority:1};
-  return {journey, outcome:{path:expect.path, selector:id(expect.id), text:text(expect.text)}};
+  return {journey, outcome:{...(paired ? {previousText:text(spec.previousText)} : {}),path:expect.path, selector:locator(expect), text:text(expect.text)}};
 }
 
 export function guidedEvidence(run: Pick<RunResult,'execution'|'screenshotPath'|'requestTimeline'>, plan: ReturnType<typeof parseGuided>) {
   const meta = run.execution;
   const index = plan.journey.steps.length - 1;
-  const events = run.requestTimeline.filter(e => e.method === 'GET' &&
-    e.url === new URL(plan.outcome.path, plan.journey.pageUrl).href);
+  const events = run.requestTimeline.filter(e => e.method === 'GET' && e.stepIndex === index && e.index >= Number(meta?.diagnostics?.targetStart) &&
+    new URL(e.url).origin === new URL(plan.journey.pageUrl).origin && new URL(e.url).pathname === plan.outcome.path);
   const event = events[0];
   const matched = events.length === 1 && event?.stepIndex === index && event.completed &&
     event.status !== undefined && event.status >= 200 && event.status < 300 &&
@@ -56,7 +74,8 @@ export function guidedEvidence(run: Pick<RunResult,'execution'|'screenshotPath'|
   const reason = !meta?.replayCompleted || meta.status !== 'ok' ? 'replay-failed'
     : !matched ? 'request-missing-or-ambiguous'
     : meta.diagnostics?.changed !== true ? 'outcome-not-observed' : 'observed';
-  return {reason, replay: meta?.replayCompleted === true, step: meta?.diagnostics?.step,
+  return {reason, previousObserved:meta?.diagnostics?.previousObserved,
+    blockedMutation:!!meta?.diagnostics?.blockedUnauthorizedMutation, replay: meta?.replayCompleted === true, step: meta?.diagnostics?.step,
     status: meta?.status, requestStatus:event?.status, requestStep:event?.stepIndex,
     changed:meta?.diagnostics?.changed === true, screenshot: run.screenshotPath, requestCount:events.length};
 }

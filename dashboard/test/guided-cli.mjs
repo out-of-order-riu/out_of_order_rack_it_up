@@ -16,13 +16,15 @@ const server=createServer((req,res)=>{
   res.setHeader('Content-Type','text/html')
   if(req.url==='/done') return res.end('ok')
   const buttons={
+    stuck:'<button id="go" onclick="result.textContent=\'Loading…\';fetch(\'/done\').then(()=>result.textContent=\'READY\').catch(()=>{})">Show</button>',
+    recovered:'<button id="go" onclick="result.textContent=\'Loading…\';fetch(\'/done\').then(()=>result.textContent=\'READY\').catch(()=>result.textContent=\'Retry\')">Show</button>',
     good:'<button id="go" onclick="fetch(\'/done\').then(()=>result.textContent=\'READY\')">Show</button>',
     noise:'<button id="go" onclick="fetch(\'/done\')">Show</button>',
     blocked:'<button id="go" onclick="fetch(\'/write\',{method:\'POST\'})">Show</button>',
     unsafe:'<button id="go" onclick="fetch(\'/unsafe-click\')">Delete</button>',
     duplicate:'<button id="go">One</button><button id="go">Two</button>'
   }
-  res.end('<output id="result"></output>'+buttons[req.url.slice(1)])
+  res.end('<output role="status" id="result"></output>'+buttons[req.url.slice(1)])
 })
 server.listen(0,'127.0.0.1')
 await once(server,'listening')
@@ -40,18 +42,29 @@ try {
     await page.screenshot({path:resolve(out,dir.split(/[\\/]/).pop()+'.png')})
     await page.close()
   }
-  for(const name of ['denied','good','noise','blocked','unsafe','duplicate']){
+  for(const name of ['denied','good','noise','blocked','unsafe','duplicate','stuck','recovered']){
+    const evaluate=['stuck','recovered'].includes(name)
     const child=spawn(process.execPath,['--import','tsx','src/engine/cli.ts','guided',
       'http://127.0.0.1:'+server.address().port+'/'+name,'--workflow',file,
+      ...(evaluate?['--evaluate']:[]),
       ...(name==='denied'?[]:['--authorized-local-qa'])],{stdio:['ignore','pipe','inherit']})
     let output=''
     child.stdout.on('data',chunk=>output+=chunk)
     const [code]=await once(child,'exit')
-    assert.equal(code,name==='good'?0:name==='denied'?1:2)
+    assert.equal(code,evaluate||name==='good'?0:name==='denied'?1:2)
     if(name==='denied') {assert.equal(requests.length,0);continue}
     const dir=output.split(' {')[0].trim()
     const data=JSON.parse(readFileSync(resolve(dir,'detection-report.json')))
     console.log(name,dir,data.workflow.reason)
+    if(evaluate){
+      assert.equal(data.workflow.reliability.status,'evaluated')
+      assert.equal(data.workflow.observed,3)
+      assert.equal(data.workflow.reliability.trials[0].applied,true)
+      assert.equal(data.findings.length,name==='stuck'?1:0)
+      if(name==='stuck')assert.equal(data.findings[0].reproductions.passed,3)
+      await checkImport(dir,/GET abort · evaluated/)
+      continue
+    }
     assert.equal(data.workflow.reason,name==='good'?'observed':name==='noise'?'outcome-not-observed':'replay-failed')
     await checkImport(dir,name==='good'?/Evaluation completed/:/Evaluation inconclusive/)
   }
