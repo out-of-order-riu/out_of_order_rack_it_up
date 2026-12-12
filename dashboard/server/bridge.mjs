@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { analyzeFindings } from './ai.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const engineRoot = resolve(here, '../..');
@@ -142,6 +143,16 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
       if (!allowedHosts.has(hostHeader) || (req.headers.origin && !allowedOrigins.has(req.headers.origin))) return json(res, 403, { error: 'Invalid host or origin.' });
       const url = new URL(req.url, `http://${host}:${actualPort}`);
       const path = url.pathname;
+      if (req.method === 'POST' && path === '/api/ai/analyze') {
+        if (!allowedOrigins.has(req.headers.origin) || req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 403, { error: 'Allowed-origin JSON request required.' });
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req) { size += chunk.length; if (size > 256 * 1024) return json(res, 413, { error: 'Request is too large.' }); chunks.push(chunk); }
+        let input;
+        try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'Invalid JSON.' }); }
+        try { return json(res, 200, await analyzeFindings(input?.findings)); }
+        catch (error) { return json(res, error.status ?? 500, { error: error.message }); }
+      }
       if (req.method === 'POST' && path === '/api/scans') {
         if (!allowedOrigins.has(req.headers.origin) || req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 403, { error: 'Allowed-origin JSON request required.' });
         if (active) return json(res, 409, { error: 'A scan is already running.' });
@@ -242,6 +253,7 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { process.loadEnvFile(join(here, '../.env')); } catch { /* no .env: GROQ_API_KEY may come from the shell */ }
   const bridge = createBridge({ port: Number(process.env.PORT || 5175) });
   await bridge.listen();
   console.log('Scan bridge listening on http://127.0.0.1:5175');
