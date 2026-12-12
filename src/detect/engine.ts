@@ -139,6 +139,7 @@ interface JourneyCoverage {
   stop?: CoverageStop;
   executions: Record<'baseline' | 'perturbation' | 'minimization' | 'confirmation', number>;
   baselineIssue?: 'execution-failed' | 'unstable-state' | 'invalid-timing';
+  eligibilityIssue?: 'nonrecurring-request' | 'no-request-pair';
   ineligiblePerturbations: number;
   cutoffSkipped: number;
   budgetSkipped: number;
@@ -1194,8 +1195,29 @@ export async function runDetectionEngine(
         break;
       }
       baselines.push(execRes.run);
+      // A full reorder needs every reference identity in every baseline.
+      // More samples cannot restore a missing key. Preserve independent checks.
+      const reference = baselines[0];
+      if (reference && i + 1 < baselineCount && !guided && !includeStretch &&
+          !journey.id.startsWith('dependent-') && maxReorderExperiments > 0 &&
+          (journey.template === 'parallel-actions' || journey.template === 'rapid-reinput') &&
+          !inputOutputBindings.length && !invariants.length &&
+          !buildDependencyGraph(reference.requestTimeline).timingIssues.length) {
+        if (reference.requestTimeline.length < 2) journeyCoverage.eligibilityIssue = 'no-request-pair';
+        else {
+          const recurring = recurringIdentityKeys(reference, baselines);
+          if (assignRequestIdentities(reference.requestTimeline).some(id => !recurring.has(id.key))) {
+            journeyCoverage.eligibilityIssue = 'nonrecurring-request';
+          }
+        }
+        if (journeyCoverage.eligibilityIssue) {
+          journeyCoverage.disposition = 'no-correctness-checks';
+          break;
+        }
+      }
     }
 
+    if (journeyCoverage.eligibilityIssue) continue;
     if (baselineInvalidReason || baselines.length !== baselineCount || isBudgetHalted()) {
       journeyCoverage.disposition = 'baseline-unusable';
       if (baselineInvalidReason) journeyCoverage.baselineIssue = 'execution-failed';
@@ -1592,6 +1614,7 @@ export async function runDetectionEngine(
 
       const requiredKeys = requiredIdentityKeys(perturbation, baselineRef, idByIdx);
       if (requiredKeys.some((key) => key === undefined || !recurringKeys.has(key))) {
+        journeyCoverage.eligibilityIssue = 'nonrecurring-request';
         journeyCoverage.ineligiblePerturbations += 1;
         continue;
       }

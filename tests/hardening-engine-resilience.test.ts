@@ -208,7 +208,7 @@ it.each(['changing query', 'ambiguous identity', 'stable identity'])(
       return Promise.resolve(run);
     };
     await runDetectionEngine(searchExplore, executor);
-    expect([...counts.values()]).toEqual([3, 3]);
+    expect([...counts.values()]).toEqual(scenario === 'ambiguous identity' ? [2, 3] : [3, 3]);
     if (scenario === 'stable identity') expect(perturbations.length).toBeGreaterThan(0);
     else expect(perturbations).toEqual([]);
   },
@@ -617,5 +617,27 @@ describe('P1 #7 & P1 #9: Execution budgets, cancellation, and legacy adapter com
     expect(report.confirmedFindings[0]?.type).toBe('race-reorder');
     expect(report.confirmedFindings[0]?.originalPerturbation).toBeDefined();
     expect(report.confirmedFindings[0]?.confirmationAttempts).toHaveLength(3);
+  });
+});
+
+it.each([false, true])('drifting reorder identities preserve independent checks (%s)', async independent => {
+  let calls = 0;
+  const report = await runDetectionEngine(searchExplore, async (journey, perturbation) => {
+    const run = makeSearchRun(journey.id, perturbation, 'react', [0, 1]);
+    calls++;
+    run.requestTimeline = run.requestTimeline.map(event => ({ ...event, url: event.url + '&seed=' + calls }));
+    return run;
+  }, {
+    maxJourneysPerPage: 1,
+    invariants: independent ? [{
+      id: 'current', description: 'Current results', appliesTo: () => true,
+      check: () => null, checkSingleRun: () => null,
+    }] : [],
+  });
+  expect(calls).toBe(independent ? 3 : 2);
+  expect(report.coverage?.journeys[0]).toMatchObject({
+    eligibilityIssue: 'nonrecurring-request', completedComparisons: 0,
+    passedBaselineChecks: independent ? 3 : 0,
+    disposition: independent ? 'partial' : 'no-correctness-checks',
   });
 });
