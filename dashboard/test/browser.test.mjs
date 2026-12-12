@@ -395,3 +395,24 @@ test('exports compact agent evidence offline with copy, download and token accou
     assert.ok(data.omitted.some(value => /Screenshot image bytes/.test(value)));
   });
 });
+
+const milestone = process.env.OUTOFORDER_MILESTONE;
+for (const [folder, bugs] of [['01-mealie-31',1], ['02-mealie-32',0], ['03-ineligible',0], ['04-missing',0], ['05-orders-buggy',1], ['06-orders-fixed',0]]) {
+  test('imports milestone ' + folder, { skip: !milestone }, async () => {
+    const { readdir } = await import('node:fs/promises');
+    const directory = resolve(milestone,folder);
+    await withPage(async page => {
+      await importFiles(page, paths(directory, ...await readdir(directory)));
+      await page.getByRole('heading', { name: 'Confirmed bugs ' + bugs }).waitFor();
+      if (bugs) await page.getByText('3/3 reproduced').first().waitFor();
+      if (folder.includes('mealie')) {
+        await page.getByText('Query delivery evidence').click();
+        await page.locator('.delivery-evidence').getByText('Reversed').first().waitFor();
+        await page.getByText('Workflow screenshots').click();
+        await page.waitForFunction(() => document.querySelector('.workflow-shots img')?.naturalWidth > 0);
+        assert.match(await page.locator('.delivery-evidence').innerText(), bugs ? /Apple Pie/ : /Banana Bread/);
+      }
+      if (folder.startsWith('03') || folder.startsWith('04')) assert.match(await page.locator('body').innerText(), /inconclusive/i);
+    });
+  });
+}

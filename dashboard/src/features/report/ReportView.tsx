@@ -30,6 +30,8 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
           ? 'Automatic discovery scan'
           : 'Not recorded in this import'}</p>}
       {detection?.workflow && <p><strong>Workflow</strong> · {detection.workflow.message}</p>}
+      {detection?.workflow?.source === 'developer-supplied' && !detection.workflow.reliability &&
+        <p>Only the expected behavior was checked. Reliability was not tested.</p>}
       {!!detection?.workflow?.reliability?.deliveries.length && <details className="diagnostics">
         <summary>Query delivery evidence</summary>
         <p>Response delivery times in milliseconds from each replay start. Reversed runs include confirmation attempts.</p>
@@ -47,6 +49,24 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
             s.includes('-baseline-') ? 'Baseline' : 'Replay'} · {i+1}</a>)}</div>
       </details>}
       {detection && (detection.workflow?.source !== 'developer-supplied' || detection.workflow.reliability) && <p><strong>Detector checks</strong> · {coverageText(detection.coverage)}</p>}
+      {!!detection?.outcomes?.length && <details className="diagnostics" open={detection.outcomes.some(row => row.disposition !== 'evaluated')}>
+        <summary>Journey outcomes · {detection.outcomes.reduce((n,row) => n + row.completedComparisons, 0)} completed comparisons</summary>
+        <p>Replay counts show which interactions ran. A completed comparison tests behavior under a changed request schedule. Only reproduced defects appear under Confirmed bugs.</p>
+        <ul>{detection.outcomes.map((row,i) => <li key={i} style={{overflowWrap:'anywhere'}}>
+          <strong>{row.label}</strong> · {row.journeyId} · {row.completedComparisons} comparisons
+          {!!row.trials && ' · applicable schedule trials: '+row.trials}
+          {!!row.baselineChecks && ' · baseline correctness checks: '+row.baselineChecks}
+          {row.baselineIssue && ' · '+row.baselineIssue.replaceAll('-', ' ')}
+          {row.eligibilityIssue === 'nonrecurring-request' && ' · request missing or ambiguous across baselines'}
+          {row.eligibilityIssue === 'no-request-pair' && ' · no request pair to reorder'}
+          {!!row.ineligible && ' · '+row.ineligible+' ineligible perturbations'}
+          {!!row.invalid && ' · '+row.invalid+' invalid trials'}
+          {!!row.unappliedPerturbations && ' · '+row.unappliedPerturbations+' unapplied trials'}
+          {!!row.comparisonInconclusive && ' · '+row.comparisonInconclusive+' inconclusive comparisons'}
+          {!!row.unresolved && ' · '+row.unresolved+' unresolved confirmations'}
+          {row.stop && ' · stopped by '+row.stop}
+        </li>)}</ul>
+      </details>}
       {detection?.workflow?.source !== 'developer-supplied' && <p className="muted">Mode · {assistanceText[report.assistance]}</p>}
       {exploration && <p className="muted">
         Explored <time dateTime={exploration.exploredAt}>{exploration.exploredAt}</time> · {exploration.actions} actions · {exploration.asyncActions} async

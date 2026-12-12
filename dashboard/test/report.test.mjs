@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { normalizeReport, openReport } from '../src/features/report/report.ts';
@@ -204,4 +204,18 @@ test('paired imports require measured overlap, intermediate evidence and a detec
   reliability.observations[3]=row(true);
   reliability.comparisons=0;
   assert.throws(imported);
+});
+
+test('separates unsupported schedules from attempted but inconclusive trials', () => {
+  const rows = [
+    { ineligiblePerturbations: 20 },
+    { eligibilityIssue: 'no-request-pair' },
+    { executions: { perturbation: 1 }, comparisonInconclusive: 1 },
+    { disposition: 'baseline-unusable', baselineIssue: 'execution-failed' },
+    { disposition: 'evaluated', completedComparisons: 1 },
+  ];
+  const { detection } = normalize({ ...fullReport, coverage: { journeys: rows.map((row,i) =>
+    ({ journeyId: String(i), disposition: 'no-correctness-checks', ...row })) } });
+  assert.deepEqual(detection.outcomes.map(row => row.label),
+    ['Unsupported', 'Unsupported', 'Inconclusive', 'Unusable baseline', 'Evaluated']);
 });

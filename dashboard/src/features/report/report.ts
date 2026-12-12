@@ -203,6 +203,14 @@ function coverage(value: unknown, path: string) {
     return {
       journeyId: requiredText(item.journeyId, `${entryPath}.journeyId`),
       disposition: choice(...dispositions)(item.disposition, `${entryPath}.disposition`),
+      eligibilityIssue: field(item, 'eligibilityIssue', entryPath, choice('nonrecurring-request', 'no-request-pair')),
+      baselineIssue: field(item, 'baselineIssue', entryPath, choice('execution-failed', 'unstable-state', 'invalid-timing')),
+      ineligible: field(item, 'ineligiblePerturbations', entryPath, count) ?? 0,
+      invalid: field(item, 'invalidPerturbations', entryPath, count) ?? 0,
+      trials: field(item, 'executions', entryPath, (v,p) => field(object(v,p), 'perturbation', p, count)),
+      baselineChecks: (field(item, 'passedBaselineChecks', entryPath, count) ?? 0) +
+        (field(item, 'confirmedBaselineViolations', entryPath, count) ?? 0),
+      unresolved: field(item, 'unresolvedConfirmations', entryPath, count) ?? 0,
       stop: field(item, 'stop', entryPath, choice('deadline', 'cancelled', 'unsafe-overlap', 'budget')),
       cutoffSkipped: field(item, 'cutoffSkipped', entryPath, count) ?? 0,
       budgetSkipped: field(item, 'budgetSkipped', entryPath, count) ?? 0,
@@ -224,6 +232,19 @@ function coverage(value: unknown, path: string) {
 export type CoverageSummary =
   | { known: false }
   | { known: true; journeys: number; evaluated: number; incomplete: number; unevaluated: number; skipped: number; excludedActions: number };
+
+function outcome(row: ReturnType<typeof coverage>['journeys'][number]) {
+  switch (row.disposition) {
+    case 'baseline-unusable': return 'Unusable baseline';
+    case 'partial': return 'Partial / inconclusive';
+    case 'evaluated': return 'Evaluated';
+    case 'not-started': return 'Not started';
+    case 'unsafe': return 'Blocked by safety policy';
+    case 'no-correctness-checks':
+      return row.trials || row.invalid || row.unresolved || row.unappliedPerturbations || row.comparisonInconclusive ||
+        row.stop || row.cutoffSkipped || row.budgetSkipped ? 'Inconclusive' : 'Unsupported';
+  }
+}
 
 export function summarizeCoverage(value: ReturnType<typeof coverage> | undefined): CoverageSummary {
   if (!value) return { known: false };
@@ -366,6 +387,7 @@ function detection(value: Fields, path: string) {
   return {
     workflow,
     coverage: summarizeCoverage(detail),
+    outcomes: detail?.journeys.map(row => ({ ...row, label: outcome(row) })),
     findings: [...(confirmed ?? alias ?? []), ...(suspected ?? [])],
     status: workflow?.reliability ? 'Guided reliability · '+workflow.reliability.status : workflow?.source === 'developer-supplied' ? 'Guided baseline' : cancelled ? 'Cancelled' : exhausted || halted ? 'Incomplete' : 'Completion unknown',
     runs: stats && field(stats, 'totalRunsExecuted', `${path}.stats`, count),

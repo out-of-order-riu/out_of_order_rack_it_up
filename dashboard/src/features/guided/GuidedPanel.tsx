@@ -18,6 +18,7 @@ export function GuidedPanel({ session, busy, onRun }: {
       event.preventDefault();
       if (!busy && authorized) onRun(target, authorized, preset);
     }}>
+      <p>Automatic scans discover interactions. Guided QA checks a specific expected result. Choose failure recovery to test reliability after the baseline passes.</p>
       <label htmlFor="guided-preset">Workflow preset</label>
       <select id="guided-preset" value={preset} disabled={busy} onChange={event => setPreset(event.target.value as GuidedPresetId)}>
         {guidedPresets.map(item => <option key={item.id} value={item.id}>{item.label} - {item.behavior}</option>)}
