@@ -55,4 +55,7 @@ test('Recorder refuses alternate targets, scripts, unsafe selectors and embedded
   for (const spec of ['{}',raw,'{"steps":[]}']) expect(()=>recordedPlan(url,recording(navigate,click),spec)).toThrow();
   expect(()=>recordedPlan(url,recording({...navigate,url:url+'/other'},click),assertion)).toThrow();
   expect(()=>recordedPlan(url,recording(click),assertion)).toThrow();
+  const viewport = {type:'setViewport',width:1280,height:800,isMobile:false};
+  expect(recordedPlan(url,recording(viewport,navigate,click),assertion)).toEqual(parseGuided(url,raw));
+  expect(()=>recordedPlan(url,recording({...viewport,isMobile:0},navigate,click),assertion)).toThrow();
 });

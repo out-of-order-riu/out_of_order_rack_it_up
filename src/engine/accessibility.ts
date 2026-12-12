@@ -24,7 +24,7 @@ export async function auditPage(page: Page): Promise<Accessibility> {
     const scan = new AxeBuilder({page}).setLegacyMode(true)
       .options({iframes:false}).withRules(rules).analyze();
     const data = await Promise.race([scan, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('axe timeout')), 5000);
+      timer = setTimeout(() => { reject(new Error('axe timeout')); }, 5000);
     })]);
     const violations = data.violations.map(({id, impact, nodes}) => ({
       id, impact:impact ?? null, count:nodes.length,

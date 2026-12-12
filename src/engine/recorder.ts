@@ -21,7 +21,7 @@ function elementId(selectors: unknown) {
   requireShape(Array.isArray(selectors) && selectors.length <= 12, 'expected selector alternatives');
   const ids = new Set<string>();
   for (const entry of selectors) {
-    const selector = Array.isArray(entry) && entry.length === 1 ? entry[0] : entry;
+    const selector: unknown = Array.isArray(entry) && entry.length === 1 ? entry[0] : entry;
     requireShape(typeof selector === 'string', 'nested selector or frame');
     if (/^#[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(selector)) ids.add(selector.slice(1));
     else requireShape(/^(aria|xpath|pierce|text)\//.test(selector), 'expected a simple #id');
@@ -36,12 +36,14 @@ export function recordedPlan(url: string, raw: string, expectations: string) {
   requireShape(typeof flow.title === 'string' && Array.isArray(flow.steps) && flow.steps.length <= 10, 'expected a short flow');
   const steps: unknown[] = [];
   let navigated = false;
-  for (const [index, value] of flow.steps.entries()) {
-    const type = value?.type;
+  for (const [index, value] of (flow.steps as unknown[]).entries()) {
+    requireShape(value && typeof value === 'object' && 'type' in value, 'expected a typed step');
+    const type = value.type;
     if (index === 0 && type === 'setViewport') {
       const v = fields(value, ['type','width','height','isMobile','hasTouch','isLandscape','deviceScaleFactor']);
       requireShape(v.width === VIEWPORT.width && v.height === VIEWPORT.height &&
-        !v.isMobile && !v.hasTouch && !v.isLandscape && (v.deviceScaleFactor ?? 1) === 1,
+        [v.isMobile,v.hasTouch,v.isLandscape].every(flag => flag === undefined || flag === false) &&
+        (v.deviceScaleFactor === undefined || v.deviceScaleFactor === 1),
       'remove viewport emulation or use the fixture viewport');
       continue;
     }
