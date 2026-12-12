@@ -271,7 +271,7 @@ function workflowSummary(value: unknown, path: string) {
     `Evaluation inconclusive · ${last.reason.replaceAll('-', ' ')}${last.step ? ' at step '+last.step : ''}`;
   const reliability = field(data,'reliability',path,(value,p)=>{
     const info = object(value,p);
-    choice('abort')(info.mode,p);
+    const mode = choice('abort','reorder')(info.mode,p);
     const status = choice('evaluated','inconclusive')(info.status,p);
     const comparisons = count(info.comparisons,p);
     const trials = list((entry,q)=>{
@@ -279,14 +279,57 @@ function workflowSummary(value: unknown, path: string) {
       return { applied:boolean(item.applied,q), screenshot:string(item.screenshot,q) };
     })(info.trials,p);
     if (status==='evaluated' && (observed!==3 || !comparisons || !trials[0]?.applied)) invalid(p,'applied fault and completed comparison');
-    return {status,comparisons,trials,ineligible:count(info.ineligible,p)};
+    let summary = 'GET abort';
+    const intermediate: (string|undefined)[] = [];
+    const deliveries: {name:string; earlier:number; latest:number; result:string}[] = [];
+    if (mode==='reorder') {
+      const expected = requiredText(info.expected,p);
+      const previous = requiredText(info.previous,p);
+      const epoch = field(info,'clientEpoch',p,count);
+      const rows = list((value,q)=>{
+        const row=object(value,q);
+        const order=choice('forward','reverse','unknown')(row.order,q);
+        const rendered=choice('latest','earlier','unknown')(row.rendered,q);
+        const valid=boolean(row.valid,q);
+        if (order==='reverse') {
+          if(valid && row.latestBeforeEarlier!==true) invalid(q,'latest result before older delivery');
+          intermediate.push(field(row,'intermediate',q,string));
+        }
+        const events=list((v,r)=>{
+          const event=object(v,r);
+          return {start:measure(event.sentAt,r),end:measure(event.deliveredAt,r),status:event.status};
+        })(row.events,q);
+        const [a,b]=events;
+        if(valid && (!a || !b || events.length!==2 || a.status!==200 || b.status!==200 ||
+          a.start>b.start || Math.min(a.end,b.end)<=b.start || a.end===b.end ||
+          order!==(a.end>b.end?'reverse':'forward') || rendered==='unknown' || row.matched!==true || row.overlap!==true))
+          invalid(q,'two completed overlapping GETs with consistent delivery evidence');
+        if (valid) deliveries.push({name:order==='reverse'?'Reversed':'Forward',
+          earlier:a.end,latest:b.end,result:rendered==='latest'?expected:previous});
+        return {order,rendered,valid};
+      })(info.observations,p);
+      const reversed=rows.filter(r=>r.valid && r.order==='reverse');
+      if(status==='evaluated' && (rows.length!==attempted+trials.length ||
+        !rows.slice(0,3).every(r=>r.valid && r.order==='forward' && r.rendered==='latest') ||
+        !reversed.length || !rows[3]?.valid || rows[3].order!=='reverse')) invalid(p,'forward controls and verified reverse delivery');
+      const stale=reversed.filter(r=>r.rendered==='earlier').length;
+      summary='Latest-query check · declared latest “'+expected+'” · earlier “'+previous+'” · '+
+        (epoch===undefined?'live browser date':'repeatable browser date')+
+        ' · verified reversals '+reversed.length+' · earlier result shown '+stale+' times · response order';
+    }
+    return {status,comparisons,trials,summary,intermediate,deliveries,ineligible:count(info.ineligible,p)};
   });
-  const shots = [...checks,...(reliability?.trials ?? [])].flatMap(c=>c.screenshot?[c.screenshot]:[]);
+  const shots = checks.flatMap(c=>c.screenshot?[c.screenshot]:[]);
+  reliability?.trials.forEach((trial,i)=>{
+    const mid = reliability.intermediate[i];
+    if (mid) shots.push(mid);
+    shots.push(trial.screenshot);
+  });
   const baseline = 'Developer-supplied baseline · '+attempted+' attempted · '+replays+' replays completed · expected behavior observed '+observed+'/3. ';
   const note = last.blocked ? 'A mutation was blocked. ' : last.previous ? 'Previous result observed. ' : '';
   const message = baseline + note + (reliability
-    ? (observed===3?'Baseline completed. ':result+'. ')+'GET abort · '+reliability.status+' · '+
-      reliability.comparisons+' comparisons · '+reliability.trials.filter(t=>t.applied).length+' applied attempts'+
+    ? (observed===3?'Baseline completed. ':result+'. ')+reliability.summary+' · '+reliability.status+' · '+
+      reliability.comparisons+(reliability.comparisons===1?' comparison · ':' comparisons · ')+reliability.trials.filter(t=>t.applied).length+' applied attempts'+
       (reliability.ineligible?' · target ineligible':'')
     : result+'. No fault injection.');
   return {source, message, shots, reliability};

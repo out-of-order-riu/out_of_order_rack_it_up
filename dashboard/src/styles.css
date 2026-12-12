@@ -89,6 +89,11 @@ nav button:disabled { color: #555b60; }
 .report-meta p { color: var(--muted); }
 .report-meta .target { color: #eef0f0; }
 .report-meta strong { color: #dfe1e2; }
+.delivery-evidence { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+.delivery-evidence :is(td, th) { padding: .55rem .3rem; border-bottom: 1px solid var(--line); }
+.delivery-evidence th { color: var(--muted); }
+.workflow-shots { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,245px),1fr)); gap: .9rem; margin-block: .8rem; }
+.workflow-shots img { display: block; width: 100%; margin-bottom: .35rem; }
 .diagnostics { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
 summary { color: #c8cbcd; }
 details[open] > summary { margin-bottom: .9rem; }

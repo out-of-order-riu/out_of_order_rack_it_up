@@ -24,10 +24,21 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
       <p className="muted">Imported from {report.sources.join(', ')}</p>
       <p><strong>Run status</strong> · {detection?.status ?? 'No detection report'}</p>
       {detection?.workflow && <p><strong>Workflow</strong> · {detection.workflow.message}</p>}
+      {!!detection?.workflow?.reliability?.deliveries.length && <details className="diagnostics">
+        <summary>Query delivery evidence</summary>
+        <p>Response delivery times in milliseconds from each replay start. Reversed runs include confirmation attempts.</p>
+        <table className="delivery-evidence">
+          <thead><tr><th>Order</th><th>Earlier query (ms)</th><th>Latest query (ms)</th><th>Settled result</th></tr></thead>
+          <tbody>{detection.workflow.reliability.deliveries.map((row,i)=>
+            <tr key={i}><td>{row.name}</td><td>{row.earlier}</td><td>{row.latest}</td><td>{row.result}</td></tr>)}</tbody>
+        </table>
+      </details>}
       {detection?.workflow?.shots.some(s=>report.images?.[s]) && <details>
         <summary>Workflow screenshots</summary>
-        {detection.workflow.shots.map((s,i)=>report.images?.[s] && <a key={i} href={report.images[s]} target="_blank" rel="noopener noreferrer">
-          <img width="240" src={report.images[s]} alt={'Workflow evidence '+(i+1)} /></a>)}
+        <div className="workflow-shots">{detection.workflow.shots.map((s,i)=>report.images?.[s] && <a key={i} href={report.images[s]} target="_blank" rel="noopener noreferrer">
+          <img width="240" src={report.images[s]} alt={'Workflow evidence '+(i+1)} />
+          {s.endsWith('-intermediate.png') ? 'Before older response' : s.includes('-reorder-') ? 'Settled result' :
+            s.includes('-baseline-') ? 'Baseline' : 'Replay'} · {i+1}</a>)}</div>
       </details>}
       {detection && (detection.workflow?.source !== 'developer-supplied' || detection.workflow.reliability) && <p><strong>Detector checks</strong> · {coverageText(detection.coverage)}</p>}
       {detection?.workflow?.source !== 'developer-supplied' && <p className="muted">Mode · {assistanceText[report.assistance]}</p>}

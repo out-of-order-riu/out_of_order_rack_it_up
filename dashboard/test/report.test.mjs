@@ -184,3 +184,24 @@ test('workflow imports distinguish source and require evidence for completion', 
     evaluation:'inconclusive',reason:'no-declared-outcome'}).message,/inconclusive/);
   assert.equal(normalize({findings:[]}).detection.workflow,undefined);
 });
+
+test('paired imports require measured overlap, intermediate evidence and a detector comparison', () => {
+  const row = reverse => ({ valid:true,matched:true,overlap:true,latestBeforeEarlier:reverse,
+    order: reverse?'reverse':'forward',rendered: reverse?'earlier':'latest',
+    events:[{sentAt:0,deliveredAt:reverse?40:30,status:200},{sentAt:10,deliveredAt:reverse?30:40,status:200}] });
+  const check={reason:'observed', replay:true, status:'ok',requestCount:1,step:2,changed:true,requestStatus:200,requestStep:1};
+  const reliability={mode:'reorder',status:'evaluated',comparisons:1,ineligible:0,previous:'Ruby',expected:'Ocean',
+    trials:[{applied:true,screenshot:'runs/test/screenshots/end.png'}],observations:[row(false),row(false),row(false),row(true)]};
+  const imported=()=>normalize({findings:[],workflow:{source:'developer-supplied',discovered:0,attempted:3,
+    replays:3,observed:3,evaluation:'completed',reason:'observed',checks:[check,check,check],reliability},
+    coverage:{journeys:[{journeyId:'guided-qa',disposition:'evaluated',completedComparisons:1}]}}).detection.workflow;
+  assert.equal(imported().reliability.deliveries[3].result,'Ruby');
+  reliability.observations[3].latestBeforeEarlier=false;
+  assert.throws(imported);
+  reliability.observations[3]=row(true);
+  reliability.observations[3].events[1].sentAt=50;
+  assert.throws(imported);
+  reliability.observations[3]=row(true);
+  reliability.comparisons=0;
+  assert.throws(imported);
+});
