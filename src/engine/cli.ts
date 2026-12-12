@@ -194,9 +194,11 @@ program.command('guided <url>')
   .option('--repeatable-date', 'use reproducible browser Date values for paired inputs', false)
   .option('--recording <file>', 'Chrome Recorder JSON with simple ID actions')
   .option('--axe', 'check six accessibility rules in a separate guided replay', false)
+  .option('--trace', 'save a private Playwright trace of the first injected trial', false)
   .requiredOption('--workflow <file>', 'local plan, or independent expectations when using --recording')
   .requiredOption('--authorized-local-qa', 'confirm permission for this disposable loopback fixture')
-  .action(async (url: string, opts: {axe:boolean;recording?:string;latestQuery?:string;repeatableDate:boolean;workflow:string; evaluate:boolean; storageState?:string}) => {
+  .action(async (url: string, opts: {trace:boolean;axe:boolean;recording?:string;latestQuery?:string;repeatableDate:boolean;workflow:string; evaluate:boolean; storageState?:string}) => {
+    if (opts.trace && !opts.evaluate) throw new Error('--trace requires --evaluate');
     const raw = await readPlan(opts.workflow, 8192);
     const plan = opts.recording === undefined ? parseGuided(url, raw)
       : recordedPlan(url, await readPlan(opts.recording, 65536), raw);
@@ -225,7 +227,8 @@ program.command('guided <url>')
     try {
       const runnerOptions = {browser,origin:scope.origin,outDir,limiter,
         queryPair:pair, storageState:opts.storageState, allowMutations:false, resetUrl:null, guidedOutcome:plan.outcome, crashRetries:0};
-      const runner = createRunner(runnerOptions);
+      const trace = opts.trace ? {saved:false} : undefined;
+      const runner = createRunner({...runnerOptions,trace});
       const checks: ReturnType<typeof guidedEvidence>[] = [];
       const observations: ReturnType<typeof pairEvidence>[] = [];
       const trials: {status?:string; applied:boolean; screenshot:string}[] = [];
@@ -292,6 +295,9 @@ program.command('guided <url>')
       }
       await writeFile(resolve(outDir,'detection-report.json'),JSON.stringify({findings:[],...report,workflow,accessibility},null,2) + '\n');
       console.log(outDir, workflow);
+      if (trace) console.error(trace.saved
+        ? 'Private Playwright trace saved in .outoforder/traces under the run name. Keep it local.'
+        : 'No trace saved. Check trial eligibility and local write permissions.');
       if (observed !== 3 || reliability?.status === 'inconclusive' || accessibility?.status === 'inconclusive') process.exitCode = 2;
     } finally { await close(browser); }
   });

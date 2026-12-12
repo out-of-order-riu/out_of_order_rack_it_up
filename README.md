@@ -22,6 +22,8 @@ Use one matching navigation and 1–8 main-page primary clicks or text changes w
 
 Add `--axe` for a separate read-only replay after three successful baseline checks. [axe-core via Playwright](https://playwright.dev/docs/accessibility-testing) checks the main document for button and link names, image alternatives, labels, page title and document language. The scan has a five-second limit. An unavailable check is inconclusive. Open `detection-report.json` in the dashboard to see rule impacts and up to 20 local targets per rule (240 characters each). Agent exports retain rule IDs, impact and counts and omit selectors. A clean result covers only those rules.
 
+For an evaluated workflow, add `--trace` to capture the first attempted perturbation only. Open it locally with `node node_modules/playwright/cli.js show-trace .outoforder/traces/<run-name>.zip` after substituting the run folder name. Traces can contain private DOM, cookies and network data. Keep them out of imports, uploads and shared evidence. No perturbation means no trace.
+
 ## Run the dashboard with the demo shop
 
 Use PowerShell and Node.js 22.12 or newer. From this repository root, install dependencies and build the scanner once:

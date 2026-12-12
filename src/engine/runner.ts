@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import { relative, resolve, sep } from 'node:path';
+import { basename, relative, resolve, sep } from 'node:path';
 import type { Browser, BrowserContext, Page, Route } from 'playwright';
 import type {
   BrowserErrorEvent,
@@ -32,6 +32,7 @@ import {
 
 export interface RunnerOptions {
   accessibility?: Accessibility;
+  trace?: {saved:boolean};
   queryPair?: { parameter:string; epoch?:number; firstStep:number; path:string; values:[string,string] };
   guidedOutcome?: { path:string; previousText?:string; selector: string; text: string };
   browser: Browser;
@@ -193,6 +194,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
   const concurrency = Math.max(1, options.concurrency ?? 1);
   const crashRetries = options.crashRetries ?? 1;
   let runCounter = 0;
+  let traceAttempted = false;
 
   async function acquireExtra(st: RunState, signal?: AbortSignal): Promise<boolean> {
     while (!sharedLimiter.tryExtraRequest()) {
@@ -707,6 +709,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
     let resetVerified = false;
     let cleanupAcknowledged = false;
     let context: BrowserContext | undefined;
+    let tracing = false;
     let finalUrl = journey.pageUrl;
     let visibleText = '';
     let domHtml = '';
@@ -857,6 +860,12 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
         context = await newContext(options.browser, options.storageState);
         ctx?.signal?.addEventListener('abort', onAbort, { once: true });
         if (ctx?.signal?.aborted) onAbort();
+        if (options.trace && !traceAttempted && options.guidedOutcome && !allowMutations &&
+            !st.aborted && perturbation.kind !== 'none') {
+          traceAttempted = true;
+          tracing = await context.tracing.start({snapshots:true,screenshots:true,sources:false})
+            .then(() => true, () => false);
+        }
         const pg = await context.newPage();
         pg.on('console', (m) => {
           if (m.type() === 'error') {
@@ -1199,6 +1208,16 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
       }
 
       if (context) {
+        if (tracing && options.trace) {
+          try {
+            const directory = resolve('.outoforder','traces');
+            await mkdir(directory,{recursive:true,mode:0o700});
+            await context.tracing.stop({path:resolve(directory,basename(options.outDir)+'.zip')});
+            options.trace.saved = true;
+          } catch {
+            // Diagnostic failures must not decide a comparison or prevent cleanup.
+          }
+        }
         if (typeof context.unrouteAll === 'function') {
           await context.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => undefined);
         }

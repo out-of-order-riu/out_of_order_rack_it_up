@@ -2,8 +2,8 @@
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { resolve } from 'node:path'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
@@ -56,6 +56,7 @@ try {
     const child=spawn(process.execPath,['--import','tsx','src/engine/cli.ts','guided',
       'http://127.0.0.1:'+server.address().port+'/'+name,'--workflow',file,
       ...(evaluate?['--evaluate','--axe']:[]),
+      ...(name==='stuck'?['--trace']:[]),
       ...(name==='denied'?[]:['--authorized-local-qa'])],{stdio:['ignore','pipe','inherit']})
     let output=''
     child.stdout.on('data',chunk=>output+=chunk)
@@ -64,6 +65,10 @@ try {
     if(name==='denied') {assert.equal(requests.length,0);continue}
     const dir=output.split(' {')[0].trim()
     const data=JSON.parse(readFileSync(resolve(dir,'detection-report.json')))
+    const trace=resolve('.outoforder','traces',basename(dir)+'.zip')
+    assert.equal(existsSync(trace),name==='stuck')
+    if(name==='stuck')assert.equal(readFileSync(trace).readUInt32LE(),0x04034b50)
+    assert.doesNotMatch(JSON.stringify(data),/\.zip|\.outoforder/)
     console.log(name,dir,data.workflow.reason)
     if(evaluate){
       assert.equal(data.workflow.reliability.status,'evaluated')
