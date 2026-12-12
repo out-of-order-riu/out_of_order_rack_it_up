@@ -2,6 +2,14 @@
 
 OutOfOrder scans authorized running websites and displays the results in a local dashboard. The current dashboard accepts loopback HTTP targets.
 
+## Journey reliability
+
+- **Automatic discovery** explores visible controls. On authorized read-only IPv4 loopback fixtures, the CLI's optional `--dependent` flag also probes controls revealed by earlier actions. Discovery and successful replay alone do not confirm a defect.
+- **Guided testing** uses a developer-supplied workflow on a disposable loopback fixture with `--authorized-local-qa`. The CLI checks baseline replay first. With `--evaluate`, supported checks include request aborts and reversed search responses. The [Mealie workflow](samples/guided-mealie-search.json) declares the queries and expected results.
+- **Demonstrated result** — OutOfOrder reproduced a known stale search defect in Mealie v3.31.0 with three confirmations. The same reversal on v3.32.0 produced the expected result. Both used synthetic recipes, controlled browser dates and overlapping requests. Automatic discovery of this workflow remains unverified.
+
+See the [Mealie milestone](MEALIE_MILESTONE.md) for the schedule and limitations. Its run folders, helper scripts and private sessions are local to the original test setup and are excluded from the checkout.
+
 ## Run the dashboard with the demo shop
 
 Use PowerShell and Node.js 22 or newer. From this repository root, install dependencies and build the scanner once:
