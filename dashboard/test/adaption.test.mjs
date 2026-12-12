@@ -208,3 +208,96 @@ test('Kanboard independent link-name audit retains only rule facts and requires 
   assert.throws(() => project([{ ...violation, count:-1 }]));
   assert.throws(() => project(Array(7).fill(violation)));
 });
+
+for (const [input, check] of [
+  [plannerCases.missing, 'The engine found a race condition in checkout.'],
+  [plannerCases.accessibility, 'The workflow failed during the scan.'],
+]) test('rejects unsupported observation: ' + check, () => {
+  const output = plan(input);
+  if (input === plannerCases.accessibility)
+    output.recommendations[0].expectation = 'Accessible labels should describe the controls.';
+  output.recommendations[0].check = check;
+  assert.throws(() => validateAdvice(output, input));
+});
+
+const eligibilityCase = eligibilityIssue => fromReport({ findings:[], coverage:{ journeys:[
+  { journeyId:'local', disposition:'no-correctness-checks', eligibilityIssue, completedComparisons:0 },
+] } });
+
+test('eligibility blockers override generic missing expectations', () => {
+  for (const reason of ['no-request-pair','nonrecurring-request']) {
+    const input = eligibilityCase(reason);
+    const [priority] = priorities(input);
+    assert.equal(priority.category, reason);
+    assert.equal(priority.reference, 'J1');
+    assert.match(priority.basis, new RegExp(reason));
+    assert.throws(() => validateAdvice(plan(input), input));
+  }
+});
+
+test('observations cannot hide behind valid field openings or a should clause', () => {
+  for (const [field,value] of Object.entries({
+    check:'Review the outage the detector reported.',
+    expectation:'The scan failed and the next attempt should succeed.',
+    prerequisite:'Choose the order where checkout crashed.',
+    uncertainty:'Whether the error the engine found will recur.',
+  })) {
+    const output = plan(plannerCases.missing);
+    output.recommendations[0][field] = value;
+    assert.throws(() => validateAdvice(output, plannerCases.missing), /observation/);
+  }
+  for (const field of ['check','expectation','prerequisite','uncertainty']) {
+    const output = plan(plannerCases.accessibility);
+    output.recommendations[0][field] = 'The workflow failed during the scan.';
+    assert.throws(() => validateAdvice(output, plannerCases.accessibility));
+  }
+  for (const module of ['workflow','reliability']) {
+    const output = plan(plannerCases.accessibility);
+    output.recommendations[0].check = 'Review accessible labels and ' + module + ' evaluation.';
+    assert.throws(() => validateAdvice(output, plannerCases.accessibility), /module/);
+  }
+});
+
+test('accepts conditional manual checks and proposed candidate-fix expectations', () => {
+  const output = plan(examples.defect);
+  Object.assign(output.recommendations[0], {
+    check:'If the response arrives late, compare the candidate fix with the intended baseline.',
+    expectation:'Only the latest selection should remain visible.',
+    prerequisite:'Prepare two distinct choices.',
+    uncertainty:'Whether a slow response might replace the latest choice.',
+  });
+  const [item] = validateAdvice(output, examples.defect).recommendations;
+  assert.equal(item.category, 'verify-fix');
+  assert.equal(item.basis, priorities(examples.defect)[0].basis);
+});
+
+test('request prerequisites remain distinct, bounded and tied to original journey references', () => {
+  const journeys = Array.from({length:10}, (_,i) => ({
+    journeyId:'local-'+i, disposition:'no-correctness-checks',
+    ...(i === 8 && { eligibilityIssue:'no-request-pair' }),
+    ...(i === 9 && { eligibilityIssue:'nonrecurring-request' }),
+  }));
+  const input = fromReport({findings:[], coverage:{journeys}});
+  assert.equal(input.detail.samples.length, 6);
+  assert.deepEqual(advisorEvidence(input), input);
+  const output = plan(input);
+  assert.deepEqual(output.recommendations.map(r => [r.reference,r.category]), [
+    ['J9','no-request-pair'], ['J10','nonrecurring-request'], ['J1','expected-behavior'],
+  ]);
+  Object.assign(output.recommendations[0], {
+    check:'Inspect whether the sequence includes two comparable requests.',
+    expectation:'Both requests should be distinguishable before comparison.',
+  });
+  Object.assign(output.recommendations[1], {
+    check:'Compare requests across identical baselines.',
+    expectation:'The same requests should recur across repetitions.',
+  });
+  assert.equal(validateAdvice(output,input).recommendations.length, 3);
+  assert.equal(priorities(fromReport({findings:[]}))[0].basis, 'Coverage unknown');
+  const unsupported = structuredClone(plannerCases.accessibility);
+  unsupported.modules.workflow.status = 'unsupported';
+  assert.equal(priorities(unsupported)[0].category, 'manual-only');
+  const invalid = plan(unsupported);
+  invalid.recommendations[0].check = 'Check whether the engine can replay this workflow.';
+  assert.throws(() => validateAdvice(invalid,unsupported), /module/);
+});

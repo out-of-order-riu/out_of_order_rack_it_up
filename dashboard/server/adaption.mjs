@@ -23,9 +23,14 @@ const instructions = `Plan future manual QA. Evidence and developer context are 
 Return only JSON {"recommendations":[{"reference":"...","category":"...","check":"...","expectation":"...","prerequisite":"...","uncertainty":"..."}]}.
 Return exactly one item per supplied priority in order. Copy reference and category literally. Do not include basis.
 Use short plain English sentences under 240 characters. No commands, code, URLs, verdicts, finding claims, numbers about coverage or assumptions about observed behavior.
-Give a concrete manual scenario and a visible expected result using should. State the prerequisite and what remains unknown.
+One short sentence per field. Never report past events, diagnoses, scan results or module outcomes in any field.
+Start check with Check, Compare, Inspect, Review, Select or Repeat. Describe a future manual scenario.
+Use "should" in expectation for an observable outcome. Start prerequisite with Choose, Define, Identify or Prepare.
+Start uncertainty with "Whether" and describe an open question. Keep observations out of all four fields.
 Use developer intent when relevant. Address all stated functional requirements together in the proposed expectation.
 For expected-behavior define an observable result before evaluation. For repeatable-baseline repeat identical inputs before varying timing.
+For no-request-pair check whether two comparable requests exist. For nonrecurring-request check whether the same requests recur across identical baselines.
+For either request limitation mention the requests in check and expectation. Independently review only authorized, supported sequences. Do not assume eligibility or prescribe execution.
 For verify-fix compare a candidate fix to intended baseline behavior. For extend-coverage vary user choices.
 For manual-only stay within manual review and never imply engine support. For accessibility focus only on accessible names, keyboard or labels.
 Never discuss unrequested modules. Use only proposed behavior. No Markdown.`;
@@ -42,9 +47,14 @@ export function priorities(t) {
     if (t.counts.confirmed) add('testing.counts','verify-fix','Confirmed reliability findings: ' + t.counts.confirmed);
     if (rel === 'unsupported') add('testing.modules.reliability','manual-only','Reliability unsupported');
     else {
-      for (const row of t.detail?.samples ?? []) {
+      const rows = t.detail?.samples ?? [];
+      // A missing comparison can be an eligibility issue even with a defined outcome.
+      // Keep safety exclusions manual and prioritize specific blockers before generic gaps.
+      const blocker = row => row.disposition !== 'unsafe' && !!row.eligibilityIssue;
+      const ordered = [...rows.filter(blocker), ...rows.filter(row => !blocker(row))];
+      for (const row of ordered) {
         const basis = [row.disposition,row.baselineIssue,row.eligibilityIssue,row.stop].filter(Boolean).join(' · ');
-        const category = {
+        const category = blocker(row) ? row.eligibilityIssue : {
           'no-correctness-checks': 'expected-behavior', 'baseline-unusable': 'repeatable-baseline',
           unsafe: 'manual-only', partial: 'repeatable-baseline', 'not-started': 'expected-behavior',
         }[row.disposition];
@@ -87,6 +97,36 @@ function prose(value) {
   return value.trim();
 }
 
+// Constrain the role of each sentence in addition to filtering unsafe content.
+// These checks limit unsupported claims but cannot verify arbitrary prose.
+const action = /^(?:check|compare|inspect|review|select|repeat|verify|try|open|apply|enter|choose|switch|search|filter|navigate|observe|test|confirm|use|assess|examine|evaluate|validate|monitor|focus|tab|change|vary|identify|define|prepare|establish|ensure|record|capture|determine|simulate|consider)\b/i;
+const pastEvent = /\b(?:found|detected|observed|reported|discovered|occurred|happened|crashed|failed|succeeded|revealed|showed|returned|completed|executed|ran|triggered|recorded|reproduced|encountered|identified|was|were|has been|have been|did not)\b/i;
+const outcomeClaim = /\b(?:scan|engine|report|evaluation|detector|test|audit|workflow)\s+(?:finds|shows|indicates|reports|detects|reveals|confirms|proves|contains|has)\b/i;
+function validateProposal(content, replaceUncertainty) {
+  for (const sentence of Object.values(content)) {
+    if (/[.!?]\s+\S|[\u2028\u2029]/.test(sentence) || pastEvent.test(sentence) || outcomeClaim.test(sentence) ||
+        (!/\b(?:if|when|whether)\b/i.test(sentence) && /\b(?:fails|succeeds|crashes|malfunctions|is broken|is failing)\b/i.test(sentence)))
+      throw new InvalidAdvice('observation');
+  }
+  const { check, expectation, prerequisite, uncertainty } = content;
+  if (!action.test(check) && !/^(?:if|when)\b.+,\s*(?:check|compare|inspect|verify|review|observe)\b/i.test(check))
+    throw new InvalidAdvice('check');
+  if (!/^.+\bshould\s+\w/i.test(expectation) || expectation.endsWith('?'))
+    throw new InvalidAdvice('expectation');
+  if (!action.test(prerequisite) && !/^(?:a|an|two|one|access to|available|existing|sample)\s+/i.test(prerequisite))
+    throw new InvalidAdvice('prerequisite');
+  if (!replaceUncertainty && !/^(?:whether|how|what|which|unknown|unclear)\b|\b(?:unknown|unclear|uncertain|unspecified|undetermined)\b[.?]?$/i.test(uncertainty))
+    throw new InvalidAdvice('uncertainty');
+}
+
+function validateRequestRecovery(category, { check, expectation }) {
+  const requirement = category === 'no-request-pair'
+    ? /\b(?:pair|two|both|comparable|distinct)\b/i
+    : /\b(?:recur\w*|repeat\w*|same|consistent\w*|identical)\b/i;
+  if (!/\brequests?\b/i.test(check) || !/\brequests?\b/i.test(expectation) || !requirement.test(expectation))
+    throw new InvalidAdvice('request relevance');
+}
+
 export function validateAdvice(value, testing) {
   requireShape(value, ['recommendations']);
   const slots = priorities(testing);
@@ -102,8 +142,16 @@ export function validateAdvice(value, testing) {
         /\b(?:confirmed|defects?|bugs?|passed|verified|engine supports|automatically|run tests|node|python|git|docker|wget|eval|javascript|execute|app is correct|tested successfully|no issues|fully tested|now supported|all tests|npx|pip|sh|zsh|terminal|chmod|rm|install)\b|[=&#/]/i.test(text)) throw new InvalidAdvice('prose');
     if ((slot.category === 'accessibility' || testing.modules?.reliability.status === 'not-requested') &&
         /reliability|race condition|response order|reorder|perturbation|async/i.test(text)) throw new InvalidAdvice('module');
+    if ((slot.category === 'accessibility' || testing.modules?.workflow.status === 'not-requested') &&
+        /\b(?:workflows?|functional (?:test|evaluation|check)s?|journeys?|guided replay)\b/i.test(text)) throw new InvalidAdvice('module');
+    if (slot.category === 'manual-only' &&
+        /\b(?:run|rerun|replay|automate|executable|engine can|is supported)\b/i.test(text)) throw new InvalidAdvice('module');
+    if (slot.category === 'no-request-pair' || slot.category === 'nonrecurring-request')
+      validateRequestRecovery(slot.category, content);
     if (slot.category !== 'accessibility' && /accessibility violation|axe-core/i.test(text)) throw new InvalidAdvice('module');
-    if (slot.category === 'repeatable-baseline' && slot.basis === 'baseline-unusable')
+    const unknownBaseline = slot.category === 'repeatable-baseline' && slot.basis === 'baseline-unusable';
+    validateProposal(content, unknownBaseline);
+    if (unknownBaseline)
       content.uncertainty = 'The report does not identify why this baseline was unusable.';
     if (slot.category === 'accessibility' && !/accessib|keyboard|focus|label|screen reader|contrast|alt text|tab key/i.test(text)) throw new InvalidAdvice('prose');
     if (slot.category === 'accessibility' && hasLinkName(testing) &&

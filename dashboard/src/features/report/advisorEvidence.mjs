@@ -2,7 +2,7 @@ const dispositions = ['no-correctness-checks','baseline-unusable','unsafe','part
 const fields = {
   disposition: dispositions,
   baselineIssue: ['execution-failed','unstable-state','invalid-timing'],
-  eligibilityIssue: ['nonrecurring-request','no-request-pair'],
+  eligibilityIssue: ['no-request-pair','nonrecurring-request'],
   stop: ['deadline','cancelled','unsafe-overlap','budget'],
 };
 const cap = 6;
@@ -36,8 +36,13 @@ export function projectJourneys(rows) {
       if (reason) reasons[reason] = (reasons[reason] ?? 0) + 1;
     }
     if (!first.has(sample.disposition)) first.set(sample.disposition, index);
+    if (sample.eligibilityIssue && !first.has(sample.eligibilityIssue)) first.set(sample.eligibilityIssue, index);
   });
-  const indices = new Set(dispositions.map(key => first.get(key)).filter(i => i != null));
+  // Keep a representative of each specific request blocker even if it occurs late.
+  const indices = new Set();
+  for (const key of [...fields.eligibilityIssue, ...dispositions]) {
+    if (indices.size < cap && first.has(key)) indices.add(first.get(key));
+  }
   for (let i = 0; i < rows.length && indices.size < cap; i++) indices.add(i);
   const samples = [...indices].map(i => {
     const sample = journey(rows[i], i);

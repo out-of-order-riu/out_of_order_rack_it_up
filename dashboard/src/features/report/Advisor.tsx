@@ -43,19 +43,37 @@ function observations(e: Evidence) {
 }
 
 const labels: Record<string,string> = {
+  'no-request-pair': 'Check for a comparable request pair',
+  'nonrecurring-request': 'Check request recurrence',
   'expected-behavior': 'Define the expected result', 'repeatable-baseline': 'Establish a repeatable baseline',
   'verify-fix': 'Verify a candidate fix', 'extend-coverage': 'Extend functional coverage',
   'manual-only': 'Manual review only', accessibility: 'Review accessibility',
 };
 
-function reviewNote(item: Item) {
-  switch (item.category) {
+function reviewNote(category: string) {
+  switch (category) {
+    case 'no-request-pair': return 'Independently review whether two comparable requests exist in a repeatable, authorized sequence within supported scope. An expected result alone cannot establish eligibility.';
+    case 'nonrecurring-request': return 'Independently compare identical authorized baselines within supported scope. Check whether the same requests recur before considering a comparison.';
     case 'accessibility': return 'Check the actual rule and affected element before deciding whether this suggestion applies.';
     case 'expected-behavior': return 'Specify a sample input and the exact visible result before evaluating.';
     case 'repeatable-baseline': return 'The reason for instability is unknown unless explicitly recorded.';
     case 'manual-only': return 'Respect all safety exclusions. This proposal does not add engine support.';
     default: return 'Confirm intended behavior independently.';
   }
+}
+
+function RequestRecovery({ evidence }: { evidence: Evidence }) {
+  if (['not-requested','unsupported'].includes(evidence.modules?.reliability.status ?? '')) return null;
+  const rows = evidence.detail?.samples ?? [];
+  const issues = ['no-request-pair','nonrecurring-request'].flatMap(category => {
+    const row = rows.find(r => r.disposition !== 'unsafe' && r.eligibilityIssue === category);
+    return row ? [<li key={category}>{row.reference} · {category} · {reviewNote(category)}</li>] : [];
+  });
+  if (!issues.length) return null;
+  return <div><strong>Local coverage recovery · deterministic fallback</strong>
+    <p>No AI plan was accepted. Review the recorded request limitations manually.</p>
+    <ul>{issues}</ul>
+  </div>;
 }
 
 export function Advisor({ report, json }: { report: Report; json: string }) {
@@ -123,7 +141,7 @@ function Planner({ report, evidence, mapping, lines }: {
       '', (i+1) + '. ' + labels[item.category] + ' · ' + (reviewed.includes(i) ? 'Reviewed' : 'Awaiting review'),
       'Evidence · ' + item.reference + ' · ' + item.basis,
       'Proposed check · ' + item.check, 'Expected · ' + item.expectation,
-      'Prerequisite · ' + item.prerequisite, 'Uncertainty · ' + item.uncertainty, reviewNote(item),
+      'Prerequisite · ' + item.prerequisite, 'Uncertainty · ' + item.uncertainty, reviewNote(item.category),
     ]),
     '', 'Outstanding work · Confirm intended behavior and independently perform all applicable checks. Review records no execution or verdict.',
   ].join('\n');
@@ -160,6 +178,7 @@ function Planner({ report, evidence, mapping, lines }: {
       {loading ? 'Analyzing coverage…' : 'Analyze Coverage'}
     </button>
     {message && <p role="status">{message}</p>}
+    {message && !plan && <RequestRecovery evidence={evidence} />}
     {message && !plan && evidence.coverage.known && evidence.coverage.journeys === 0 &&
       evidence.modules?.workflow.status !== 'not-requested' && evidence.modules?.reliability.status !== 'not-requested' &&
       <p><strong>Local coverage recovery · deterministic fallback</strong> — No journeys were recorded.
@@ -176,7 +195,7 @@ function Planner({ report, evidence, mapping, lines }: {
         <p><b>Proposed expectation</b> · {item.expectation}</p>
         <p>Prerequisite · {item.prerequisite}</p>
         <p>Uncertainty · {item.uncertainty}</p>
-        <p className="muted">{reviewNote(item)}</p>
+        <p className="muted">{reviewNote(item.category)}</p>
         <label><input type="checkbox" checked={reviewed.includes(i)} onChange={e => {
           setReviewed(e.target.checked ? [...reviewed,i] : reviewed.filter(n => n !== i)); setMessage('');
         }} /> Reviewed</label>

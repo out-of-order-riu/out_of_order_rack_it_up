@@ -499,6 +499,8 @@ test('planner isolates local IDs, previews consent, exports review and calls onc
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(copied,/Deterministic observations[\s\S]*Developer context[\s\S]*latest query[\s\S]*AI proposals[\s\S]*Reviewed[\s\S]*Outstanding work/);
     assert.doesNotMatch(copied,/private-journey/);
+    assert.doesNotMatch(copied.split('AI proposals')[0], /Compare two song searches|Only matches for the latest/);
+    assert.match(copied, /AI proposals[\s\S]*Evidence · J1 · no-correctness-checks[\s\S]*Proposed check · Compare two song searches/);
     const download = page.waitForEvent('download');
     await panel.getByText('Download QA Plan').click();
     assert.equal(await readFile(await (await download).path(),'utf8'),copied.replaceAll('\r\n','\n'));
@@ -538,5 +540,23 @@ test('planner offers local recovery without inventing an AI plan for zero journe
     await panel.getByText(/deterministic fallback/).waitFor({ timeout:5000 });
     assert.equal(await panel.getByText('Download QA Plan').count(), 0);
     assert.equal(await page.getByRole('button',{name:'Download JSON'}).count(), 1);
+  });
+});
+
+test('planner keeps request-specific manual guidance when AI advice is rejected', async () => {
+  await withPage(async page => {
+    await page.route('**/api/adaption/coverage', route => route.fulfill({
+      status:502, json:{ error:'Invalid advice (request relevance)' },
+    }));
+    const journeys = ['no-request-pair','nonrecurring-request'].map((eligibilityIssue,i) => ({
+      journeyId:'local-'+i, disposition:'no-correctness-checks', eligibilityIssue, completedComparisons:0,
+    }));
+    await importFiles(page,[json('detection-report.json',{findings:[],coverage:{journeys}})]);
+    const panel = page.locator('.planner');
+    await panel.getByText('Analyze Coverage').click();
+    await panel.getByText(/deterministic fallback/).waitFor({timeout:5000});
+    assert.match(await panel.innerText(), /J1 · no-request-pair.*two comparable requests/);
+    assert.match(await panel.innerText(), /J2 · nonrecurring-request.*same requests recur/);
+    assert.equal(await panel.getByText('Download QA Plan').count(), 0);
   });
 });
