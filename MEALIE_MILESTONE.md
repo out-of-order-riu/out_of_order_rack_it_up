@@ -11,20 +11,13 @@ The first buggy reversal delivered banana at 4154 ms and apple at 4221 ms. Fixed
 
 ## Inspect locally
 
-Open [dashboard](http://127.0.0.1:5204/) and choose **Open existing report**. Select every file in one [milestone folder](runs/milestone/). Expand **Query delivery evidence** and **Workflow screenshots**. Bundles 01 and 02 are Mealie, 03 and 04 are synthetic inconclusive controls, 05 and 06 are the Paper & Grain buggy/fixed abort checks. All six imports verified in Chromium. Original run folders are [buggy](runs/guided-1797096331197/) and [fixed](runs/guided-1797096333234/).
+Open the [dashboard](http://127.0.0.1:5174/) and choose **Open existing report**. Select every file in one local milestone bundle. Expand **Query delivery evidence** and **Workflow screenshots**. Bundles 01 and 02 are Mealie, 03 and 04 are synthetic inconclusive controls, 05 and 06 are the Paper & Grain buggy/fixed abort checks. All six imports verified in Chromium.
 
-From runs/stable if stopped, run these PowerShell commands with Docker Desktop running.
-
-```powershell
-docker start oss-mealie-31 oss-mealie-32
-pwsh -File .\runs\start-practical.ps1
-```
-
-Use the existing synthetic sign-in from %LOCALAPPDATA%\oss-reliability\account.json. From the profile page open global search. Normal loopback speed need not reproduce the race. The CLI uses the existing private synthetic sessions. To repeat both evaluations from this checkout run
+The bundles and authenticated sessions stay local. To repeat the evaluations on authorized loopback fixtures with the synthetic recipes, set `MEALIE_SESSION_DIR` to a private directory containing the corresponding Playwright storage states named by port.
 
 ```powershell
 foreach ($port in 9919,9918) {
-  node --import tsx src/engine/cli.ts guided "http://127.0.0.1:$port/user/profile/" --authorized-local-qa --workflow samples/guided-mealie-search.json --storage-state "$env:LOCALAPPDATA/oss-reliability/$port.json" --evaluate --latest-query search --repeatable-date
+  node --import tsx src/engine/cli.ts guided "http://127.0.0.1:$port/user/profile/" --authorized-local-qa --workflow samples/guided-mealie-search.json --storage-state "$env:MEALIE_SESSION_DIR/$port.json" --evaluate --latest-query search --repeatable-date
 }
 ```
 

@@ -24,7 +24,9 @@ cd ../dashboard
 npm.cmd ci
 ```
 
-Then keep these three terminals open:
+Return to the repository root with `cd ..`. Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Demo.ps1` and open [the dashboard](http://127.0.0.1:5174/). Choose **Guided QA** for an Orders baseline or failure recovery check. Stop script-owned services with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Stop-Demo.ps1`.
+
+For manual startup, use three terminals:
 
 | Terminal | Commands | Address |
 | --- | --- | --- |

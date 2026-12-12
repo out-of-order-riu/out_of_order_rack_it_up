@@ -9,6 +9,7 @@ runs/
 playwright-report/
 test-results/
 .outoforder/
+/WORKSPACE_INDEX.md
 
 # Internal planning / reports / handoff docs (not needed to build or run)
 /*_REPORT.md
