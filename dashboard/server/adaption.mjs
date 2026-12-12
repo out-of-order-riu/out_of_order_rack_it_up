@@ -16,9 +16,21 @@ Return ONLY JSON {"limitations":["..."],"recommendations":[{"reference":"testing
 Give 1-3 main coverage limitations, 1-3 distinct manual checks in descending priority and what remains unknown.
 Cite one present non-null section per check: testing.coverage, testing.counts, testing.diagnostics or testing.workflow.
 Use short plain sentences under 250 characters. Frame checks as future scenarios and expectations as proposed observable outcomes using should.
-For guided reliability consider reversed response order and latest user intent. Prioritize regression checks for confirmed defects,
-boundary variations for evaluated controls, and establishing a comparable baseline and observable outcome for incomplete trials.
-Zero findings never establishes correctness. Null means unknown.`;
+Give concrete user-visible expectations, never target counts or process goals. Never assume a fix exists.
+Do not infer which behavior failed, why a trial was ineligible, or which schedules ran. Zero findings never establishes correctness.
+Null means unknown. Avoid the word pass and Markdown fences.`;
+
+function guidance({ workflow, counts }) {
+  if (!workflow) return '';
+  const { comparisons } = workflow.reliability;
+  const priority = !comparisons
+    ? 'First establish repeatable distinct visible results for A and B in normal order. Only then propose reversing delivery.'
+    : counts.confirmed
+      ? 'First reproduce the confirmed finding and check a candidate fix against the expected baseline. The visible result should match the intended baseline. Then vary response order.'
+      : 'Vary timing and rapid choices. Propose a boundary case such as A then B then C.';
+  return ` Guided reliability has exactly ${comparisons} recorded comparisons. Do not confuse journeys with actions.
+Use reference testing.workflow. ${priority} For a proposed reversal scenario the visible result should match the last choice even if an earlier response arrives last.`;
+}
 
 function requireShape(value, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -38,14 +50,19 @@ export function validateAdvice(value, testing) {
   const recommendations = value.recommendations.map(item => {
     requireShape(item, ['reference', 'check', 'expectation']);
     const { reference } = item;
-    if (!['testing.coverage', 'testing.counts', 'testing.diagnostics', 'testing.workflow'].includes(reference)
-        || !testing[reference.slice(8)]) throw Error();
+    if (typeof reference !== 'string' || !/^testing\.(coverage|counts|diagnostics|workflow)(\.\w+)*$/.test(reference)) throw Error();
+    let evidence = testing;
+    for (const field of reference.split('.').slice(1)) {
+      if (!evidence || typeof evidence !== 'object' || !Object.hasOwn(evidence, field)) throw Error();
+      evidence = evidence[field];
+    }
+    if (evidence == null) throw Error();
     const expectation = prose(item.expectation);
     if (!/\bshould\b/i.test(expectation)) throw Error();
     return { reference, check: prose(item.check), expectation };
   });
   const advice = { limitations: value.limitations.map(prose), recommendations, uncertainty: prose(value.uncertainty) };
-  if (!testing.counts.confirmed && /(?<!no |zero |0 )\bconfirmed (?:bug|defect|finding|failure)/i.test(JSON.stringify(advice))) throw Error();
+  if (!testing.counts.confirmed && /(?<!no |zero |0 | or )\bconfirmed (?:bug|defect|finding|failure)/i.test(JSON.stringify(advice))) throw Error();
   return advice;
 }
 
@@ -65,7 +82,7 @@ export async function analyzeCoverage(input, { env = process.env, fetchImpl = fe
       method: 'POST', redirect: 'error', signal,
       headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
       body: JSON.stringify({
-        model, instructions, input: JSON.stringify({ assessment: scope, testing }),
+        model, instructions: instructions + guidance(testing), input: JSON.stringify({ assessment: scope, testing }),
         tools: [], agentic_memory: false, self_improvement: false, store: false, stream: false,
         max_output_tokens: 3000,
       }),
@@ -81,7 +98,20 @@ export async function analyzeCoverage(input, { env = process.env, fetchImpl = fe
     const text = data.output_text ?? data.output.filter(item => item.type === 'message')
       .flatMap(item => item.content).filter(part => part.type === 'output_text').map(part => part.text).join('');
     if (typeof text !== 'string' || text.length > 8000) throw Error();
-    const advice = validateAdvice(JSON.parse(text), testing);
+    // Some hosted models wrap the entire JSON object in a Markdown code block.
+    const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(text.trim());
+    const advice = validateAdvice(JSON.parse(fenced?.[1] ?? text), testing);
+    // A journey count cannot establish how many individual actions were tested.
+    // Ground guided scope in the exported totals rather than generated counts.
+    if (testing.workflow && testing.coverage.known) {
+      const { journeys, evaluated, incomplete, unevaluated, skipped, excludedActions } = testing.coverage;
+      const { comparisons, ineligible } = testing.workflow.reliability;
+      advice.limitations = [
+        `Recorded journeys: ${journeys}. Evaluated: ${evaluated}. Partial: ${incomplete}. Unevaluated: ${unevaluated}.`,
+        `Reliability comparisons: ${comparisons}. Ineligible trials: ${ineligible}.`,
+      ];
+      if (skipped || excludedActions) advice.limitations.push(`Skipped experiments: ${skipped}. Excluded actions: ${excludedActions}.`);
+    }
     if (JSON.stringify(advice).includes(key)) throw Error();
     const usage = {};
     for (const name of ['input_tokens', 'output_tokens', 'total_tokens'])
