@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const load = file => import(pathToFileURL(resolve('src',file+'.ts')).href)
+const {parseGuided,guidedEvidence}=await load('engine/guided')
 const {launch} = await load('engine/browser')
 const {verifyTarget,createLimiter} = await load('engine/scope')
 const {explore} = await load('engine/explorer')
@@ -65,6 +66,24 @@ try{
     for(const j of generated)if(await replay('automatic',j))row.auto++
     const steps=ids.map((id,i)=>id==='entry' && (name!=='activate'||i===1)?{action:'input',selector:'#entry',value:'react'}:{action:'click',selector:'#'+id})
     row.explicit=await replay('developer-supplied',{id:name,name,pageUrl,template:'failure',priority:1,steps})
+    const spec={steps:steps.map(({selector,...rest})=>({...rest,id:selector.slice(1)})),expect:{path:'/done',id:'result',text:'COMPLETE'}}
+    save(name+'-plan',spec)
+    const plan=parseGuided(pageUrl,JSON.stringify(spec))
+    const guided=createRunner({browser,origin:scope.origin,limiter,outDir,allowMutations:false,guidedOutcome:plan.outcome})
+    row.guided=[]
+    for(let i=0;i<3;i++){
+      const result=await guided({...plan.journey,id:name+'-guided'},{kind:'none'})
+      const evidence=guidedEvidence(result,plan)
+      save(name+'-guided-'+i,{evidence,result})
+      row.guided.push(evidence.reason)
+    }
+    if(name==='dialog'){
+      const missing={...plan.journey,id:'missing',steps:plan.journey.steps.slice(1)}
+      const result=await guided(missing,{kind:'none'})
+      save('missing',result)
+      assert.equal(result.execution.status,'replay-failed')
+      assert.equal(result.execution.diagnostics.step,1)
+    }
     rows.push(row);save('summary',rows);console.log(JSON.stringify(row))
   }
   for(const r of rows.filter(r=>r.name!=='direct')){
@@ -73,6 +92,6 @@ try{
   }
   assert(rows.find(r=>r.name==='activate').generated>0)
   assert(rows.find(r=>r.name==='background').patterns.includes('/heartbeat'))
-  assert(rows.every(r=>r.explicit))
+  assert(rows.every(r=>r.explicit && r.guided.every(x=>x==='observed')))
   assert.equal(rows.find(r=>r.name==='direct').auto,2)
 }finally{await browser?.close();server.close()}

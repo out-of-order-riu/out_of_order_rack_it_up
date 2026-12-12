@@ -1,8 +1,9 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { open, mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { close, launch } from './browser.js';
-import { runDetectionEngine } from '../detect/engine.js';
+import { parseGuided, guidedEvidence } from './guided.js';
+import { evaluateSafetyPolicy, runDetectionEngine } from '../detect/engine.js';
 import { loadBindingsFile } from '../detect/bindingsConfig.js';
 import type { BackendEnvironment, InputOutputBinding } from '../contracts.js';
 import { explore } from './explorer.js';
@@ -150,12 +151,70 @@ program
             allowedOrigins: [verdict.origin],
           },
         });
-        await writeFile(resolve(outDir, 'detection-report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8');
+        await writeFile(resolve(outDir, 'detection-report.json'), JSON.stringify({
+          ...report,
+          workflow: {
+            source: 'automatic',
+            discovered: result.actions.length,
+            attempted: report.coverage?.journeys.filter(j => j.workflow?.attempted).length ?? 0,
+            replays: report.coverage?.journeys.reduce((n, j) => n + (j.workflow?.completedReplays ?? 0), 0) ?? 0,
+            observed: 0,
+            evaluation: 'inconclusive',
+            reason: 'no-declared-outcome',
+          },
+        }, null, 2) + '\n', 'utf8');
         console.log(JSON.stringify({ stats: report.stats, findings: report.findings.map((f) => ({ id: f.id, type: f.type, verdict: f.verdict, reproductions: f.reproductions, summary: f.summary })) }, null, 2));
       }
     } finally {
       await close(browser);
     }
+  });
+
+program.command('guided <url>')
+  .description('Check one read-only local workflow in three fresh contexts (no fault injection)')
+  .requiredOption('--workflow <file>', 'local JSON fixture plan')
+  .requiredOption('--authorized-local-qa', 'confirm permission for this disposable loopback fixture')
+  .action(async (url: string, opts: {workflow:string}) => {
+    const file = await open(opts.workflow, 'r');
+    let raw: string;
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size > 8192) throw new Error('Expected a small regular file');
+      raw = await file.readFile('utf8');
+    } finally { await file.close(); }
+    const plan = parseGuided(url, raw);
+    const scope = await verifyTarget(url, undefined);
+    if (!scope.allowed || !scope.origin || scope.method !== 'localhost' ||
+      !evaluateSafetyPolicy(plan.journey, {kind:'none'}, {
+        allowMutations:false, allowedOrigins:[scope.origin],
+      }).allowed) throw new Error('Guided QA refused');
+    const outDir = resolve('runs', 'guided-' + String(Date.now()));
+    await mkdir(resolve('runs'), {recursive:true});
+    await mkdir(outDir);
+    const limiter = createLimiter();
+    await writeAuditLog(resolve(outDir,'scope.json'), {
+      target:url, origin:scope.origin, method:scope.method, reason:scope.reason,
+      verifiedAt:new Date().toISOString(), limits:{...limiter.limits,allowDestructive:false},
+    });
+    const browser = await launch();
+    try {
+      const runner = createRunner({browser,origin:scope.origin,outDir,limiter,
+        allowMutations:false, resetUrl:null, guidedOutcome:plan.outcome, crashRetries:0});
+      const checks = [];
+      for (let i=0; i<3; i++) {
+        const run = await runner(plan.journey,{kind:'none'});
+        const evidence = guidedEvidence(run,plan);
+        checks.push(evidence);
+        if (evidence.reason !== 'observed') break;
+      }
+      const observed = checks.filter(c=>c.reason === 'observed').length;
+      const workflow = {source:'developer-supplied', discovered:0, attempted:checks.length,
+        evaluation:observed === 3 ? 'completed' : 'inconclusive',
+        replays:checks.filter(c=>c.replay).length, observed, reason:checks.at(-1)?.reason, checks};
+      await writeFile(resolve(outDir,'detection-report.json'),JSON.stringify({findings:[],workflow},null,2) + '\n');
+      console.log(outDir, workflow);
+      if (observed !== 3) process.exitCode = 2;
+    } finally { await close(browser); }
   });
 
 await program.parseAsync(process.argv);

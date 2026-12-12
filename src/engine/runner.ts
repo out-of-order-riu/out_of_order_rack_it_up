@@ -23,12 +23,14 @@ import {
 import { installWebSocketGuard, newContext } from './browser.js';
 import {
   createLimiter,
+  isDestructive,
   isInScope,
   isReadOnlyMethod,
   type Limiter,
 } from './scope.js';
 
 export interface RunnerOptions {
+  guidedOutcome?: { selector: string; text: string };
   browser: Browser;
   /** Verified origin. Out-of-scope requests are blocked before reaching external origins. */
   origin: string;
@@ -530,7 +532,8 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
       case 'wait':
         break;
       case 'input': {
-        const loc = page.locator(step.selector ?? 'input').first();
+        const matches = page.locator(step.selector ?? 'input');
+        const loc = step.activateInput ? matches : matches.first();
         const isSelect =
           (await loc.evaluate<string, undefined>('(el) => el.tagName.toLowerCase()', undefined, opt)) === 'select';
         if (isSelect) await loc.selectOption(step.value ?? '', opt);
@@ -538,7 +541,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
           if (step.activateInput) {
             if (await loc.count() !== 1) throw new Error('Missing or ambiguous input');
             await loc.click(opt);
-            if (!(await loc.evaluate(el => el === el.ownerDocument.activeElement))) {
+            if (!(await loc.evaluate<boolean, undefined>('el => el === el.ownerDocument.activeElement', undefined, opt))) {
               throw new Error('Input focus moved after activation');
             }
           }
@@ -878,12 +881,43 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
 
         const body = async (): Promise<void> => {
           const steps = journey.steps;
+          const outcome = options.guidedOutcome;
+          const matchesOutcome = async () => {
+            if (!outcome) return false;
+            const target = pg.locator(outcome.selector);
+            return await target.count() === 1 && await target.isVisible() &&
+              (await target.innerText({timeout:1000})).trim() === outcome.text;
+          };
           if (steps[0]?.action !== 'goto') {
             await pg.goto(journey.pageUrl, { waitUntil: 'load', timeout: 10_000 });
           }
           for (let i = 0; i < steps.length; i += 1) {
             if (st.aborted || ctx?.signal?.aborted) break;
             st.currentStep = i;
+            if (outcome) {
+              notes.step = i + 1;
+              const step = steps[i];
+              if (!step?.selector) throw new Error('Missing guided selector');
+              const target = pg.locator(step.selector);
+              await target.waitFor({state:'visible', timeout:3000});
+              const info = await target.evaluate((el: {
+                textContent:string; id:string; tagName:string; form:unknown; type:string;
+                autocomplete:string; readOnly:boolean; getAttribute(name:string):string|null;
+              }) => ({
+                label: [el.textContent, el.id, el.getAttribute('aria-label'), el.getAttribute('title')].join(' '),
+                button: el.tagName === 'BUTTON' && !el.form,
+                field: el.tagName === 'INPUT' && ['text','search'].includes(el.type) &&
+                  !el.form && !el.autocomplete,
+                writable: el.tagName === 'INPUT' && !el.readOnly,
+              }));
+              if (isDestructive(info.label) || !(step.action === 'click' ? info.button || info.field : info.field && info.writable)) {
+                throw new Error('Unsupported or unsafe guided control');
+              }
+              if (i === steps.length - 1) {
+                if (await matchesOutcome()) throw new Error('Outcome already present');
+                notes.targetStart = st.counter;
+              }
+            }
             await doStep(pg, steps[i] as JourneyStep, i, perturbation, notes, st, ctx?.signal);
           }
           if (st.aborted || ctx?.signal?.aborted) return;
@@ -978,6 +1012,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               break;
           }
           await settle(st, 2000, ctx?.signal);
+          if (outcome) notes.changed = await matchesOutcome();
         };
 
         let timer: NodeJS.Timeout | undefined;
@@ -1016,7 +1051,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
         } catch (err) {
           if (!st.cancelled) {
             status = 'replay-failed';
-            failureReason = `Step ${st.currentStep} failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`;
+            failureReason = `Step ${options.guidedOutcome ? st.currentStep + 1 : st.currentStep} failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`;
           }
         } finally {
           clearTimeout(timer);

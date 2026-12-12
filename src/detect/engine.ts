@@ -125,6 +125,13 @@ export interface DetectionReport {
 type CoverageStop = 'deadline' | 'cancelled' | 'unsafe-overlap' | 'budget';
 
 interface JourneyCoverage {
+  workflow?: {
+    source: 'automatic';
+    attempted: boolean;
+    completedReplays: number;
+    expectedBehavior: 'unspecified';
+    evaluation: 'inconclusive';
+  };
   journeyId: string;
   disposition: 'not-started' | 'unsafe' | 'baseline-unusable' | 'no-correctness-checks' | 'evaluated' | 'partial';
   stop?: CoverageStop;
@@ -1050,6 +1057,10 @@ export async function runDetectionEngine(
 
   for (const journey of journeys) {
     const journeyCoverage: JourneyCoverage = {
+      workflow: {
+        source: 'automatic', attempted: false, completedReplays: 0,
+        expectedBehavior: 'unspecified', evaluation: 'inconclusive',
+      },
       journeyId: sanitizeText(journey.id, sanitizationOpts),
       disposition: 'not-started',
       executions: { baseline: 0, perturbation: 0, minimization: 0, confirmation: 0 },
@@ -1110,6 +1121,10 @@ export async function runDetectionEngine(
       }
       journeyRunsUsed += 1;
       const execRes = await executeWithGuard(journey, { kind: 'none' }, 'baseline');
+      if (journeyCoverage.workflow) {
+        journeyCoverage.workflow.attempted = journeyCoverage.executions.baseline > 0;
+        if (execRes.run?.execution?.replayCompleted) journeyCoverage.workflow.completedReplays++;
+      }
       if (!execRes.run) {
         baselineInvalidReason = execRes.errorReason ?? 'Baseline execution failed';
         inconclusiveExperiments.push(
