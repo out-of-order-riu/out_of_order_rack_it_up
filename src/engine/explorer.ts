@@ -317,6 +317,7 @@ export async function explore(
 
         const inScope = seen.filter((r) => isInScope(r.url, origin));
         const action: ExploredAction = { ...base, ...summarize(inScope) };
+        if (cls.sampleValues && c.tag !== 'select') action.activateInput = true;
         if (cls.sampleValues) action.sampleValues = cls.sampleValues;
         actions.push(action);
         log(`${action.kind} ${action.selector} -> ${inScope.length} request(s)`);

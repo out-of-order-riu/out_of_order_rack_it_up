@@ -155,6 +155,8 @@ export interface BrowserErrorEvent {
 }
 
 export interface ExploredAction {
+  /** Discovery required activation before text entry. */
+  activateInput?: boolean;
   id: string;
   pageUrl: string;
   selector: string;
@@ -181,6 +183,8 @@ export interface ExploreResult {
 }
 
 export interface JourneyStep {
+  /** Discovery required activation before text entry. */
+  activateInput?: boolean;
   action: 'goto' | 'input' | 'click' | 'wait' | 'navigate';
   selector?: string;
   value?: string;

@@ -534,7 +534,16 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
         const isSelect =
           (await loc.evaluate<string, undefined>('(el) => el.tagName.toLowerCase()', undefined, opt)) === 'select';
         if (isSelect) await loc.selectOption(step.value ?? '', opt);
-        else await loc.fill(step.value ?? '', opt);
+        else {
+          if (step.activateInput) {
+            if (await loc.count() !== 1) throw new Error('Missing or ambiguous input');
+            await loc.click(opt);
+            if (!(await loc.evaluate(el => el === el.ownerDocument.activeElement))) {
+              throw new Error('Input focus moved after activation');
+            }
+          }
+          await loc.fill(step.value ?? '', opt);
+        }
         break;
       }
       case 'click': {

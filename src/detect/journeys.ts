@@ -36,6 +36,7 @@ function actionToStep(action: ExploredAction, delayMs?: number): JourneyStep {
     const value = action.sampleValues?.[1] ?? 'test';
     const step: JourneyStep = {
       action: 'input',
+      ...(action.activateInput ? { activateInput: true } : {}),
       selector: action.selector,
       value,
       actionId: action.id,
@@ -140,6 +141,7 @@ export function generateJourneys(
       const overlapBonus = action.overlapping ? 25 : 0;
       const step1: JourneyStep = {
         action: 'input',
+        ...(action.activateInput ? { activateInput: true } : {}),
         selector: action.selector,
         value: firstVal,
         actionId: action.id,
@@ -147,6 +149,7 @@ export function generateJourneys(
       };
       const step2: JourneyStep = {
         action: 'input',
+        ...(action.activateInput ? { activateInput: true } : {}),
         selector: action.selector,
         value: secondVal,
         delayMs: rapidInputDelayMs,
