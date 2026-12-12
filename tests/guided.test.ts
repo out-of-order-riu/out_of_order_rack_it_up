@@ -68,3 +68,14 @@ test('read-only search form declaration is opt-in, exactly true and carried on t
     expect(() => parseGuided(url,JSON.stringify({...input,readOnlySearchForm:value}))).toThrow();
   expect(() => parseGuided(url,JSON.stringify({...input,formAction:'post'}))).toThrow();
 });
+
+test('the expected result can be found by its exact visible text, never by an unsafe string', () => {
+  const input = {steps:[{action:'input',id:'q',value:'abc'}]};
+  const byText = parseGuided(url,JSON.stringify({...input,expect:{path:'/done',text:'1-1 of 1'}}));
+  expect(byText.outcome.selector).toBe('text="1-1 of 1" >> visible=true');
+  // Existing id-based declarations are unchanged.
+  expect(parseGuided(url,JSON.stringify({...input,expect:{path:'/done',id:'result',text:'READY'}})).outcome.selector).toBe('#result');
+  for (const text of ['say "hi"','back\\slash'])
+    expect(() => parseGuided(url,JSON.stringify({...input,expect:{path:'/done',text}}))).toThrow();
+  expect(() => parseGuided(url,JSON.stringify({...input,expect:{path:'/done',text:'x',extra:1}}))).toThrow();
+});

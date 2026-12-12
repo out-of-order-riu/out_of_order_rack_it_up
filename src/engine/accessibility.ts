@@ -78,8 +78,8 @@ async function settle(page: Page): Promise<void> {
  * Audits one authorized page without any guided workflow. The context blocks out-of-scope
  * requests and every non-read-only request, matching the scanner and runner.
  */
-export async function auditUrl(browser: Browser, url: string, origin: string): Promise<Accessibility> {
-  const context = await newContext(browser);
+export async function auditUrl(browser: Browser, url: string, origin: string, storageState?: string): Promise<Accessibility> {
+  const context = await newContext(browser, storageState);
   try {
     await installWebSocketGuard(context, origin, false);
     await context.route('**/*', async (route) => {

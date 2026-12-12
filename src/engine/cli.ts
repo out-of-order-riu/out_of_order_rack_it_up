@@ -190,8 +190,9 @@ program.command('a11y <url>')
   .description('Check one authorized local page with axe-core, independent of any guided workflow')
   .option('--out <dir>', 'output directory', 'runs')
   .option('--headed', 'show the browser window', false)
+  .option('--storage-state <file>', 'Playwright storageState JSON (logged-in session) for pages behind a login')
   .requiredOption('--authorized-local-qa', 'confirm permission to test this loopback page')
-  .action(async (url: string, opts: {out:string; headed:boolean}) => {
+  .action(async (url: string, opts: {out:string; headed:boolean; storageState?:string}) => {
     const scope = await verifyTarget(url, undefined);
     if (!scope.allowed || !scope.origin || scope.method !== 'localhost') {
       console.error(scope.reason || 'Accessibility QA refused: only loopback targets are enabled.');
@@ -206,7 +207,7 @@ program.command('a11y <url>')
     });
     const browser = await launch({headed:opts.headed});
     try {
-      const accessibility = await auditUrl(browser, url, scope.origin);
+      const accessibility = await auditUrl(browser, url, scope.origin, opts.storageState);
       const modules: Modules = {workflow:{status:'not-requested'}, reliability:{status:'not-requested'},
         accessibility:accessibilityModule(accessibility)};
       await writeFile(resolve(outDir,'detection-report.json'),

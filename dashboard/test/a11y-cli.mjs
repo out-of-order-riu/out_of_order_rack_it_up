@@ -23,6 +23,11 @@ const server = createServer((req, res) => {
     '<script>fetch("/write",{method:"POST"}).catch(()=>{})</script></main></html>')
   // Content added by script after the load event must still be audited (client-rendered apps).
   if (req.url === '/late') return res.end(lang + '<main id="app"></main><script>setTimeout(()=>{app.innerHTML="<button id=\'late\'></button>"},600)</script></html>')
+  // Page behind a login: only a request carrying the session cookie gets the page.
+  if (req.url === '/private') {
+    if (!/(^|;\s*)s=1/.test(req.headers.cookie ?? '')) { res.statusCode = 401; return res.end('login') }
+    return res.end(lang + '<main><button id="private"></button></main></html>')
+  }
   // Healthy control for the same six rules.
   if (req.url === '/good') return res.end(lang + '<main><button>Save</button><img alt="Logo" src="/p.png">' +
     '<label for="q">Search</label><input id="q"><a href="/good">Home</a></main></html>')
@@ -67,6 +72,15 @@ try {
   const late = await cli(['a11y', base + '/late', '--authorized-local-qa', '--out', out])
   assert.equal(late.code, 0)
   assert.deepEqual(late.report().accessibility.violations.map(v => v.id), ['button-name'])
+
+  const session = resolve(out, 'session.json')
+  writeFileSync(session, JSON.stringify({ cookies: [{ name: 's', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }))
+  const anonymous = await cli(['a11y', base + '/private', '--authorized-local-qa', '--out', out])
+  assert.equal(anonymous.code, 2)
+  assert.equal(anonymous.report().modules.accessibility.status, 'failed')
+  const loggedIn = await cli(['a11y', base + '/private', '--authorized-local-qa', '--storage-state', session, '--out', out])
+  assert.equal(loggedIn.code, 0)
+  assert.deepEqual(loggedIn.report().accessibility.violations.map(v => v.id), ['button-name'])
 
   // Outcomes other than completed are explicit, not silent.
   const missing = await cli(['a11y', base + '/missing', '--authorized-local-qa', '--out', out])

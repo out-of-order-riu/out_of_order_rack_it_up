@@ -119,9 +119,12 @@ function classify(c: Candidate): { kind: ActionKind; sampleValues?: [string, str
 }
 
 /** Wait until no fetch/xhr is in flight and nothing new started, capped at maxMs. */
-async function settle(inflight: () => number, maxMs: number): Promise<void> {
-  const deadline = Date.now() + maxMs;
+async function settle(inflight: () => number, maxMs: number, started?: { count: () => number; withinMs: number }): Promise<void> {
+  const begin = Date.now();
+  const deadline = begin + maxMs;
   await sleep(150);
+  // shortcut: waits up to withinMs for a debounced input to send a request; longer debounces are still missed.
+  while (started && started.count() === 0 && Date.now() - begin < started.withinMs) await sleep(50);
   while (Date.now() < deadline && inflight() > 0) await sleep(50);
   await sleep(100);
 }
@@ -332,7 +335,7 @@ export async function explore(
           page.on('requestfinished', done);
           page.on('requestfailed', done);
           await performAction(page, c, cls.sampleValues);
-          await settle(() => open.size, 2000);
+          await settle(() => open.size, 2000, cls.kind === 'input' ? { count: () => seen.length, withinMs: 900 } : undefined);
           if (dependent && prefix.length < 3 && !c.inForm && page.url() === pageUrl &&
               (c.tag === 'button' || (c.tag === 'input' && ['','text','search'].includes(c.type))) &&
               seen.every(r=>r.method==='GET')) {

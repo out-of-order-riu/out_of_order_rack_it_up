@@ -617,9 +617,14 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
     return duplicated;
   }
 
-  async function settle(st: RunState, maxMs: number, signal?: AbortSignal): Promise<void> {
-    const end = Date.now() + maxMs;
+  async function settle(st: RunState, maxMs: number, signal?: AbortSignal, started?: { since: number; withinMs: number }): Promise<void> {
+    const begin = Date.now();
+    const end = begin + maxMs;
     await sleepAbortable(150, st, signal);
+    // A typed input may send its request after a debounce delay; wait (bounded) for one to start. Same limit as the explorer.
+    while (started && !st.aborted && !signal?.aborted && st.counter === started.since && Date.now() - begin < started.withinMs) {
+      await sleepAbortable(50, st, signal);
+    }
     while (!st.aborted && !signal?.aborted && Date.now() < end && st.inflight > 0) {
       await sleepAbortable(50, st, signal);
     }
@@ -935,6 +940,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
           if (pair) {
             await pg.waitForLoadState('networkidle',{timeout:3500});
           }
+          let lastStepStart = 0;
           for (let i = 0; i < steps.length; i += 1) {
             if (st.aborted || ctx?.signal?.aborted) break;
             if (outcome) {
@@ -1007,6 +1013,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               }
             }
             st.currentStep = i;
+            lastStepStart = st.counter;
             await doStep(pg, steps[i] as JourneyStep, i, perturbation, notes, st, ctx?.signal);
           }
           if (st.aborted || ctx?.signal?.aborted) return;
@@ -1100,7 +1107,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
             case 'none':
               break;
           }
-          await settle(st, 2000, ctx?.signal);
+          await settle(st, 2000, ctx?.signal, steps.at(-1)?.action === 'input' ? { since: lastStepStart, withinMs: 900 } : undefined);
           if (outcome) {
             if (perturbation.kind === 'none') {
               // Retry the same strict visible, unique, exact-text contract. The
