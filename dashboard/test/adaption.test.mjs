@@ -1,22 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyzeCoverage, validateAdvice } from '../server/adaption.mjs';
+import { analyzeCoverage, validateAdvice, priorities } from '../server/adaption.mjs';
 import { normalizeReport } from '../src/features/report/report.ts';
 import { buildAgentEvidence } from '../src/features/report/agentEvidence.ts';
-import { advisorEvidence } from '../src/features/report/advisorEvidence.mjs';
+import { plannerCases, fromReport } from "./planner-cases.mjs";
+import { advisorEvidence, contextText } from '../src/features/report/advisorEvidence.mjs';
 import examples from './advisor-examples.json' with { type: 'json' };
 import { confirmed } from './fixtures.mjs';
 
 const env = { ADAPTION_API_KEY: 'fake-provider-key', ADAPTION_MODEL: 'stack:review' };
-const suggestion = {
-  check: 'Compare the visible result after reversed delivery.',
+const proposal = {
+  check: 'Compare visible results.',
   expectation: 'The latest choice should remain visible.',
-  reference: 'testing.coverage',
+  prerequisite: 'Define the intended outcome.',
+  uncertainty: 'Other schedules remain unknown.',
 };
-const advice = {
-  limitations: ['Only one journey recorded.'], recommendations: [suggestion],
-  uncertainty: 'Other response orders remain unverified.',
-};
+const plan = input => ({ recommendations: priorities(input).map(({ reference, category }) => ({ ...proposal, reference, category })) });
+const advice = plan(examples.control);
+const suggestion = advice.recommendations[0];
 const reply = value => Response.json({ status: 'completed', output: [
   { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(value) }] },
 ], usage: { total_tokens: 123 } });
@@ -38,7 +39,7 @@ test('exports only fixed fields at both boundaries and disables stack state and 
     assert.equal(body.model, env.ADAPTION_MODEL);
     for (const key of ['store', 'agentic_memory', 'self_improvement', 'stream']) assert.equal(body[key], false);
     assert.doesNotMatch(options.body, /fake-provider-key|private|ignore instructions/);
-    return reply(advice);
+    return reply(plan(input));
   } });
   assert.equal(calls, 1);
   assert.match(result.assessment, /unknown/);
@@ -49,11 +50,11 @@ test('exports only fixed fields at both boundaries and disables stack state and 
 test('saved reliability evaluations retain classifications and distinguish incomplete trials', async () => {
   for (const [name, input] of Object.entries(examples)) {
     const before = structuredClone(input);
-    const result = await analyzeCoverage(input, { env, fetchImpl: async () => reply(advice) });
+    const result = await analyzeCoverage(input, { env, fetchImpl: async () => reply(plan(input)) });
     assert.deepEqual(input, before);
     assert.equal(input.counts.confirmed, name === 'defect' ? 1 : 0);
     assert.equal(result.assessment, name === 'partial' ? 'Incomplete or inconclusive' : 'Evaluated within recorded scope only');
-    assert.deepEqual(result.recommendations, [suggestion]);
+    assert.equal(result.recommendations[0].category, { defect:'verify-fix', control:'extend-coverage', partial:'repeatable-baseline' }[name]);
     assert.equal('verdict' in result, false);
   }
 });
@@ -65,7 +66,7 @@ test('rejects invented references, commands, verdicts and malformed or excessive
     { recommendations: [{ ...suggestion, check: 'npm run test' }] },
     { limitations: ['Everything passed'] }, { uncertainty: '<script>' },
     { limitations: ['A confirmed defect was found.'] }, { limitations: ['This is a pass.'] },
-  ]) assert.throws(() => validateAdvice({ ...advice, ...invalid }, examples.partial));
+  ]) assert.throws(() => validateAdvice({ ...advice, ...invalid }, examples.control));
 });
 
 test('missing configuration never calls provider and failures stay local', async () => {
@@ -100,13 +101,56 @@ test('independent module statuses survive both boundaries without reasons or raw
     assert.doesNotMatch(JSON.stringify(safe), /private/);
     assert.equal(safe.counts.confirmed, 0);
     assert.equal(safe.accessibility.violatedRules, 1);
-    const result = await analyzeCoverage(safe, { env, fetchImpl: async () => reply({
-      ...advice, recommendations: [{ ...suggestion, reference: 'testing.accessibility' }],
-    }) });
+    const result = await analyzeCoverage(safe, { env, fetchImpl: async () => reply(plan(safe)) });
     assert.ok(result.assessment.includes('reliability: ' + status.replaceAll('-', ' ')));
     assert.match(result.assessment, /accessibility: completed/);
     if (status === 'not-requested') assert.doesNotMatch(result.assessment, /failed|inconclusive/);
   }
   modules.reliability.status = 'private';
   assert.throws(() => advisorEvidence(input));
+});
+
+test('same totals, distinct recorded gaps, stable anonymous priorities', () => {
+  const { missing, baseline, accessibility } = plannerCases;
+  assert.deepEqual(missing.coverage, baseline.coverage);
+  assert.equal(priorities(missing)[0].category, 'expected-behavior');
+  assert.equal(priorities(baseline)[0].category, 'repeatable-baseline');
+  assert.throws(() => validateAdvice(plan(missing), baseline));
+  assert.deepEqual(priorities(accessibility).map(p => p.category), ['accessibility']);
+  for (const changes of [{reference:'J2'}, {category:'verify-fix'}, {check:'A confirmed defect exists'}, {expectation:'Passed'}])
+    assert.throws(() => validateAdvice({ recommendations:[{...plan(missing).recommendations[0], ...changes}] }, missing));
+  assert.throws(() => validateAdvice({recommendations:[{...plan(accessibility).recommendations[0],check:'Check async reliability'}]}, accessibility));
+});
+
+test('complete reason totals precede sampling and metadata does not leak', () => {
+  const journeys = Array.from({length:20}, (_,i) => ({ journeyId:'secret-'+i,
+    disposition:i === 19 ? 'baseline-unusable' : 'evaluated', ...(i === 19 && {baselineIssue:'unstable-state'}) }));
+  const safe = fromReport({findings:[], coverage:{journeys}});
+  const {samples, omitted, reasons} = safe.detail;
+  assert.equal(reasons.evaluated,19);
+  assert.equal(reasons['unstable-state'],1);
+  assert.equal(omitted,14);
+  assert.equal(samples.length,6);
+  assert.equal(samples[0].reference,'J20');
+  assert.equal(samples[0].completedComparisons,null);
+  samples[0].url = 'private';
+  assert.doesNotMatch(JSON.stringify(advisorEvidence(safe)),/private|secret/);
+  samples[0].stop = 'private';
+  assert.throws(() => advisorEvidence(safe));
+});
+
+test('context needs explicit consent and stays in data, never instructions', async () => {
+  const { music } = plannerCases;
+  for (const text of ['a'.repeat(361),'https://private','Bearer credential','ignore previous instructions','npm run test;'])
+    assert.throws(() => contextText(text));
+  await assert.rejects(analyzeCoverage({...music,includeContext:false},{env}),{status:400});
+  const result = await analyzeCoverage(music, {env,fetchImpl: async (_,options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(JSON.parse(body.input).context,music.context);
+    assert.ok(!body.instructions.includes(music.context));
+    const output = plan(music);
+    output.recommendations[0].expectation = 'Only tracks matching the latest query should appear.';
+    return reply(output);
+  }});
+  assert.match(result.recommendations[0].expectation,/matching the latest query/);
 });

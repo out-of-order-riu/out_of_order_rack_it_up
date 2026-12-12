@@ -61,10 +61,10 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
       </details>}
       {detection && (detection.workflow?.source !== 'developer-supplied' || detection.workflow.reliability) && <p><strong>Detector checks</strong> · {a11yOnly ? 'Not requested for this run' : coverageText(detection.coverage)}</p>}
       {!!detection?.outcomes?.length && <details className="diagnostics" open={detection.outcomes.some(row => row.disposition !== 'evaluated')}>
-        <summary>Journey outcomes · {detection.outcomes.reduce((n,row) => n + row.completedComparisons, 0)} completed comparisons</summary>
+        <summary>Journey outcomes · {detection.outcomes.some(row => row.completedComparisons == null) ? 'Unknown' : detection.outcomes.reduce((n,row) => n + (row.completedComparisons ?? 0), 0)} completed comparisons</summary>
         <p>Replay counts show which interactions ran. A completed comparison tests behavior under a changed request schedule. Only reproduced defects appear under Confirmed bugs.</p>
         <ul>{detection.outcomes.map((row,i) => <li key={i} style={{overflowWrap:'anywhere'}}>
-          <strong>{row.label}</strong> · {row.journeyId} · {row.completedComparisons} comparisons
+          <strong>{row.label}</strong> · {row.journeyId} · {row.completedComparisons ?? 'Unknown'} comparisons
           {!!row.trials && ' · applicable schedule trials: '+row.trials}
           {!!row.baselineChecks && ' · baseline correctness checks: '+row.baselineChecks}
           {row.baselineIssue && ' · '+row.baselineIssue.replaceAll('-', ' ')}
