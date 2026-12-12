@@ -1,0 +1,1 @@
+{"steps":[{"action":"click","id":"load-orders"}],"expect":{"path":"/api/orders/history","id":"history-empty","text":"No orders yet."}}
