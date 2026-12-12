@@ -34,6 +34,10 @@ It loads the page once (read-only; out-of-scope and non-GET requests are blocked
 
 With `guided --axe`, a failed workflow baseline no longer skips accessibility: the page is audited on its own and the report marks that audit as an independent page load. Exit code 2 still means some module was not fully evaluated.
 
+### Read-only search inputs inside forms
+
+Guided QA refuses controls that belong to an HTML form. A fixture can opt in for one search input by adding `"readOnlySearchForm": true` to the expectations file (also accepted with `--recording`). It then accepts a focus click and typing on a text or search input only when its form uses `method="get"`, submits to the same origin and has no password or file input. Submit buttons, POST forms, cross-origin actions and every other form control stay refused, the scanner never presses Enter or submits the form, and non-GET requests are still blocked. Refused workflows are reported as `unsupported`. Check with `node dashboard/test/search-form-cli.mjs`.
+
 For an evaluated workflow, add `--trace` to capture the first attempted perturbation only. Open it locally with `node node_modules/playwright/cli.js show-trace .outoforder/traces/<run-name>.zip` after substituting the run folder name. Traces can contain private DOM, cookies and network data. Keep them out of imports, uploads and shared evidence. No perturbation means no trace.
 
 ## Run the dashboard with the demo shop

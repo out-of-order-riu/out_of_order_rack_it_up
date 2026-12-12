@@ -59,3 +59,12 @@ test('Recorder refuses alternate targets, scripts, unsafe selectors and embedded
   expect(recordedPlan(url,recording(viewport,navigate,click),assertion)).toEqual(parseGuided(url,raw));
   expect(()=>recordedPlan(url,recording({...viewport,isMobile:0},navigate,click),assertion)).toThrow();
 });
+
+test('read-only search form declaration is opt-in, exactly true and carried on the outcome', () => {
+  const input = {steps:[{action:'input',id:'q',value:'abc'}],expect:{path:'/done',id:'result',text:'READY'}};
+  expect(parseGuided(url,JSON.stringify(input)).outcome.readOnlySearchForm).toBeUndefined();
+  expect(parseGuided(url,JSON.stringify({...input,readOnlySearchForm:true})).outcome.readOnlySearchForm).toBe(true);
+  for (const value of [false,'true',1,null])
+    expect(() => parseGuided(url,JSON.stringify({...input,readOnlySearchForm:value}))).toThrow();
+  expect(() => parseGuided(url,JSON.stringify({...input,formAction:'post'}))).toThrow();
+});

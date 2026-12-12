@@ -38,7 +38,10 @@ export function parseGuided(pageUrl: string, raw: string) {
   check(Buffer.byteLength(raw) <= 8192, 'Guided file too large');
   const parsed: unknown = JSON.parse(raw);
   const paired = !!parsed && typeof parsed === 'object' && 'previousText' in parsed;
-  const spec = record(parsed, paired ? ['steps','expect','previousText'] : ['steps','expect']);
+  // Opt-in contract: the fixture's search input lives in a same-origin GET form. See runner for the exact limits.
+  const searchForm = !!parsed && typeof parsed === 'object' && 'readOnlySearchForm' in parsed;
+  const spec = record(parsed, [...(paired ? ['steps','expect','previousText'] : ['steps','expect']), ...(searchForm ? ['readOnlySearchForm'] : [])]);
+  check(!searchForm || spec.readOnlySearchForm === true, 'readOnlySearchForm must be true when present');
   check(Array.isArray(spec.steps) && spec.steps.length >= 1 && spec.steps.length <= 8, 'Expected 1–8 steps');
   const steps: JourneyStep[] = spec.steps.map((item: unknown, i) => {
     const input = !!item && typeof item === 'object' && 'action' in item && item.action === 'input';
@@ -61,7 +64,8 @@ export function parseGuided(pageUrl: string, raw: string) {
   }
   const journey: Journey = {id:'guided-qa', name:'Developer-supplied baseline', pageUrl,
     steps, template:'failure', priority:1};
-  return {journey, outcome:{...(paired ? {previousText:text(spec.previousText)} : {}),path:expect.path, selector:locator(expect), text:text(expect.text)}};
+  return {journey, outcome:{...(paired ? {previousText:text(spec.previousText)} : {}),path:expect.path, selector:locator(expect), text:text(expect.text),
+    ...(searchForm ? {readOnlySearchForm:true} : {})}};
 }
 
 export function guidedEvidence(run: Pick<RunResult,'execution'|'screenshotPath'|'requestTimeline'>, plan: ReturnType<typeof parseGuided>) {
