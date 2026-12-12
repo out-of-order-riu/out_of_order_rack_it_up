@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { close, launch } from './browser.js';
 import { recordedPlan } from './recorder.js';
-import { pendingAudit } from './accessibility.js';
+import { accessibilityModule, auditUrl, pendingAudit, type Modules } from './accessibility.js';
 import { parseGuided, guidedEvidence, pairEvidence, queryPair } from './guided.js';
 import { evaluateSafetyPolicy, runDetectionEngine } from '../detect/engine.js';
 import { loadBindingsFile } from '../detect/bindingsConfig.js';
@@ -186,6 +186,37 @@ async function readPlan(path: string, limit: number) {
   } finally { await file.close(); }
 }
 
+program.command('a11y <url>')
+  .description('Check one authorized local page with axe-core, independent of any guided workflow')
+  .option('--out <dir>', 'output directory', 'runs')
+  .option('--headed', 'show the browser window', false)
+  .requiredOption('--authorized-local-qa', 'confirm permission to test this loopback page')
+  .action(async (url: string, opts: {out:string; headed:boolean}) => {
+    const scope = await verifyTarget(url, undefined);
+    if (!scope.allowed || !scope.origin || scope.method !== 'localhost') {
+      console.error(scope.reason || 'Accessibility QA refused: only loopback targets are enabled.');
+      process.exitCode = 1;
+      return;
+    }
+    const outDir = resolve(process.cwd(), opts.out, 'a11y-' + String(Date.now()));
+    await mkdir(outDir, {recursive:true});
+    await writeAuditLog(resolve(outDir,'scope.json'), {
+      target:url, origin:scope.origin, method:scope.method, reason:scope.reason,
+      verifiedAt:new Date().toISOString(), limits:{...createLimiter().limits,allowDestructive:false},
+    });
+    const browser = await launch({headed:opts.headed});
+    try {
+      const accessibility = await auditUrl(browser, url, scope.origin);
+      const modules: Modules = {workflow:{status:'not-requested'}, reliability:{status:'not-requested'},
+        accessibility:accessibilityModule(accessibility)};
+      await writeFile(resolve(outDir,'detection-report.json'),
+        JSON.stringify({findings:[], accessibility, modules}, null, 2) + '\n', 'utf8');
+      console.log(outDir, JSON.stringify({accessibility:modules.accessibility,
+        violations:accessibility.violations.map(({id,impact,count}) => ({id,impact,count}))}));
+      if (modules.accessibility.status !== 'completed') process.exitCode = 2;
+    } finally { await close(browser); }
+  });
+
 program.command('guided <url>')
   .description('Check a read-only loopback workflow and optionally evaluate failure recovery')
   .option('--evaluate', 'evaluate a final-step GET abort through the detector', false)
@@ -228,6 +259,7 @@ program.command('guided <url>')
       const runnerOptions = {browser,origin:scope.origin,outDir,limiter,
         queryPair:pair, storageState:opts.storageState, allowMutations:false, resetUrl:null, guidedOutcome:plan.outcome, crashRetries:0};
       const trace = opts.trace ? {saved:false} : undefined;
+      let failure: string | undefined;
       const runner = createRunner({...runnerOptions,trace});
       const checks: ReturnType<typeof guidedEvidence>[] = [];
       const observations: ReturnType<typeof pairEvidence>[] = [];
@@ -246,6 +278,7 @@ program.command('guided <url>')
           if (p.kind === 'none') {
             const evidence = guidedEvidence(run,plan);
             checks.push(evidence);
+            if (evidence.reason !== 'observed') failure = run.execution?.failureReason ?? evidence.reason;
             if (evidence.reason !== 'observed' && run.execution?.status === 'ok') {
               run.execution.status = 'replay-failed';
               run.execution.failureReason = evidence.reason;
@@ -272,7 +305,7 @@ program.command('guided <url>')
         const run = await runner(plan.journey,{kind:'none'});
         const evidence = guidedEvidence(run,plan);
         checks.push(evidence);
-        if (evidence.reason !== 'observed') break;
+        if (evidence.reason !== 'observed') { failure = run.execution?.failureReason ?? evidence.reason; break; }
       }
       const observed = checks.filter(c=>c.reason === 'observed').length;
       const detail = report?.coverage?.journeys[0];
@@ -293,7 +326,19 @@ program.command('guided <url>')
         if (!control || control.finalUrl !== url || guidedEvidence(control,plan).reason !== 'observed' ||
             (pair && !pairEvidence(control,pair).valid)) accessibility = pendingAudit();
       }
-      await writeFile(resolve(outDir,'detection-report.json'),JSON.stringify({findings:[],...report,workflow,accessibility},null,2) + '\n');
+      // The page audit has its own prerequisites, so a failed workflow baseline must not block it.
+      if (accessibility && accessibility.status !== 'completed') accessibility = await auditUrl(browser, url, scope.origin);
+      const modules: Modules = {
+        workflow: observed === 3 ? {status:'completed'}
+          : /Unsupported or unsafe guided control/.test(failure ?? '') ? {status:'unsupported',reason:'unsupported-or-unsafe-control'}
+          : checks.at(-1)?.reason === 'replay-failed' ? {status:'failed',reason:'replay-failed'}
+          : {status:'inconclusive',reason:checks.at(-1)?.reason},
+        reliability: !reliability ? {status:'not-requested'}
+          : observed !== 3 ? {status:'inconclusive',reason:'workflow-baseline-incomplete'}
+          : {status:reliability.status === 'evaluated' ? 'completed' : 'inconclusive'},
+        accessibility: accessibilityModule(accessibility),
+      };
+      await writeFile(resolve(outDir,'detection-report.json'),JSON.stringify({findings:[],...report,workflow,accessibility,modules},null,2) + '\n');
       console.log(outDir, workflow);
       if (trace) console.error(trace.saved
         ? 'Private Playwright trace saved in .outoforder/traces under the run name. Keep it local.'

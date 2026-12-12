@@ -3,6 +3,12 @@ import { FindingCard } from '../../components/FindingCard';
 import { AgentExport } from './AgentExport';
 import { AiInsights } from './AiInsights';
 
+const moduleNames = [['workflow', 'Guided workflow'], ['reliability', 'Async reliability'], ['accessibility', 'Accessibility']] as const;
+const moduleText = {
+  completed: 'Completed', partial: 'Partially evaluated', unsupported: 'Unsupported',
+  inconclusive: 'Inconclusive', failed: 'Failed', 'not-requested': 'Not requested',
+};
+
 const scopeMethods = {
   localhost: 'local development host',
   'well-known': 'verification file',
@@ -84,10 +90,18 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
         </dl>
       </details>}
     </div>
+    {detection?.modules && <section className="panel" aria-label="Module outcomes">
+      <h2>Module outcomes</h2>
+      <p className="muted">Each module is evaluated on its own; a failed workflow does not block accessibility checks.</p>
+      <ul>{moduleNames.map(([key, label]) => <li key={key}>
+        <strong>{label}</strong> · {moduleText[detection.modules![key].status]}{detection.modules![key].reason && <span className="muted"> · {detection.modules![key].reason!.replaceAll('-', ' ')}</span>}
+      </li>)}</ul>
+    </section>}
     {audit && <section className="panel" aria-label="Accessibility">
       <h2>Accessibility · {audit.source} {audit.version}</h2>
-      <p>Separate guided replay · main document · {audit.status} · {audit.rules.length} selected rules</p>
+      <p>{audit.scope === 'page-load' ? 'Independent page load' : 'Separate guided replay'} · main document · {audit.status}{audit.reason ? ' (' + audit.reason.replaceAll('-', ' ') + ')' : ''} · {audit.rules.length} selected rules</p>
       {audit.status === 'completed' && <p>{audit.violations.length} rules with violations · {audit.incomplete} incomplete. These results cover only the selected checks.</p>}
+      {audit.passed && <p className="muted">Passed {audit.passed.length ? audit.passed.join(', ') : 'none'} · could not decide {audit.incompleteRules?.length ? audit.incompleteRules.join(', ') : 'none'} · not applicable {audit.inapplicable ?? 'unknown'}</p>}
       {audit.violations.map(v => <details key={v.id}>
         <summary>{v.id} · {v.impact ?? 'impact unknown'} · {v.count} affected</summary>
         <ul>{v.targets.map((target,i)=><li key={i}><code style={{overflowWrap:'anywhere'}}>{target}</code></li>)}</ul>

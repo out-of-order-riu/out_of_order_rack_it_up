@@ -379,9 +379,28 @@ function readAccessibility(value: unknown, path: string) {
         targets.some(s=>s.length>240)) invalid(p,'bounded axe targets');
     return {id,impact,count:affected,targets};
   })(audit.violations,path);
+  const scope = field(audit,'scope',path,choice('page-load','workflow-final-state')) ?? 'workflow-final-state';
+  const ruleList = list(rule);
+  const passed = field(audit,'passed',path,ruleList);
+  const incompleteRules = field(audit,'incompleteRules',path,ruleList);
+  const inapplicable = field(audit,'inapplicable',path,count);
+  const reason = field(audit,'reason',path,choice('navigation-failed','not-html','axe-failed'));
   if ((status === 'inconclusive' && violations.length) || incomplete > rules.length ||
-      new Set(violations.map(v=>v.id)).size !== violations.length) invalid(path,'consistent axe results');
-  return {source,status,version,rules,incomplete,violations};
+      new Set(violations.map(v=>v.id)).size !== violations.length ||
+      [passed,incompleteRules].some(ids => ids && (new Set(ids).size !== ids.length || ids.some(id => !rules.includes(id)))) ||
+      (incompleteRules && incompleteRules.length !== incomplete) ||
+      passed?.some(id => violations.some(v => v.id === id) || incompleteRules?.includes(id))) invalid(path,'consistent axe results');
+  return {source,status,version,rules,incomplete,violations,scope,passed,incompleteRules,inapplicable,reason};
+}
+
+function readModules(value: unknown, path: string) {
+  const modules = object(value,path);
+  const status = choice('completed','partial','unsupported','inconclusive','failed','not-requested');
+  const read = (name: 'workflow'|'reliability'|'accessibility') => {
+    const entry = object(modules[name],`${path}.${name}`);
+    return {status:status(entry.status,`${path}.${name}`), reason:field(entry,'reason',`${path}.${name}`,string)?.slice(0,80)};
+  };
+  return {workflow:read('workflow'), reliability:read('reliability'), accessibility:read('accessibility')};
 }
 
 function detection(value: Fields, path: string) {
@@ -401,6 +420,7 @@ function detection(value: Fields, path: string) {
   const stats = field(value, 'stats', path, object);
   const detail = field(value, 'coverage', path, coverage);
   const workflow = field(value, 'workflow', path, workflowSummary);
+  const modules = field(value, 'modules', path, readModules);
   if (workflow?.reliability) {
     const check = detail?.journeys[0];
     if (!check || detail?.journeys.length !== 1 || check.completedComparisons !== workflow.reliability.comparisons ||
@@ -415,9 +435,10 @@ function detection(value: Fields, path: string) {
     workflow,
     coverage: summarizeCoverage(detail),
     accessibility: field(value,'accessibility',path,readAccessibility),
+    modules,
     outcomes: detail?.journeys.map(row => ({ ...row, label: outcome(row) })),
     findings: [...(confirmed ?? alias ?? []), ...(suspected ?? [])],
-    status: workflow?.reliability ? 'Guided reliability · '+workflow.reliability.status : workflow?.source === 'developer-supplied' ? 'Guided baseline' : cancelled ? 'Cancelled' : exhausted || halted ? 'Incomplete' : 'Completion unknown',
+    status: !workflow && modules?.workflow.status === 'not-requested' && modules.reliability.status === 'not-requested' ? 'Accessibility only' : workflow?.reliability ? 'Guided reliability · '+workflow.reliability.status : workflow?.source === 'developer-supplied' ? 'Guided baseline' : cancelled ? 'Cancelled' : exhausted || halted ? 'Incomplete' : 'Completion unknown',
     runs: stats && field(stats, 'totalRunsExecuted', `${path}.stats`, count),
     durationMs: stats && field(stats, 'durationMs', `${path}.stats`, measure),
     diagnostics: {

@@ -313,9 +313,11 @@ function agentDocument(report: Report, original: { characters: number; tokens: n
   return {
     format: 'outoforder.agent-evidence.v1',
     compact: true,
+    modules: report.detection?.modules ?? null,
     accessibility: audit && {
       source:audit.source, version:audit.version, status:audit.status, rules:audit.rules,
-      incomplete:audit.incomplete, scope:'separate guided replay, main document',
+      incomplete:audit.incomplete, scope:(audit.scope === 'page-load' ? 'independent page load' : 'separate guided replay')+', main document',
+      passed:audit.passed ?? null, incompleteRules:audit.incompleteRules ?? null, inapplicable:audit.inapplicable ?? null,
       violations:audit.violations.map(({id,impact,count}) => ({
         id,impact,count,reference:'accessibility:'+id,
       })),
@@ -409,11 +411,16 @@ function renderMarkdown(document: AgentDocument) {
   if (document.testing.diagnostics.reason) add(`- Diagnostic run limit: ${inline(document.testing.diagnostics.reason)}`);
   add('');
 
+  if (document.modules) {
+    add('## Module outcomes', ...(['workflow','reliability','accessibility'] as const).map(name =>
+      '- '+name+': '+document.modules![name].status+(document.modules![name].reason ? ' ('+document.modules![name].reason+')' : '')), '');
+  }
   const audit = document.accessibility;
   if (audit) {
     add('## Accessibility (separate from asynchronous findings)',
       audit.source+' '+(audit.version ?? '')+' · '+audit.status+' · '+audit.scope,
-      'Selected rules '+audit.rules.join(', ')+' · incomplete '+audit.incomplete);
+      'Selected rules '+audit.rules.join(', ')+' · incomplete '+audit.incomplete,
+      ...(audit.passed ? ['Passed '+(audit.passed.join(', ') || 'none')+' · could not decide '+(audit.incompleteRules?.join(', ') || 'none')+' · not applicable '+(audit.inapplicable ?? 'unknown')] : []));
     for (const violation of audit.violations) {
       add('- '+violation.reference+' · '+(violation.impact ?? 'impact unknown')+' · '+violation.count+' affected');
     }

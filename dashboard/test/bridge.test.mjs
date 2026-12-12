@@ -185,6 +185,9 @@ test('guided presets use fixed workflows and keep local targeting restrictions',
   assert.throws(() => guidedArgs('http://localhost:5173/orders', 'orders-baseline', true), /127\.0\.0\.1/);
   assert.throws(() => guidedArgs('http://127.0.0.1:5173/shop', 'orders-baseline', true), /expects \/orders/);
   assert.throws(() => guidedArgs('http://127.0.0.1:5173/orders', 'custom-workflow', true), /supported guided workflow preset/);
+  assert.deepEqual(guidedArgs('http://127.0.0.1:5173/anywhere', 'accessibility', true), ['a11y', 'http://127.0.0.1:5173/anywhere', '--authorized-local-qa']);
+  assert.throws(() => guidedArgs('http://localhost:5173/', 'accessibility', true), /127\.0\.0\.1/);
+  assert.throws(() => guidedArgs('http://127.0.0.1:5173/', 'accessibility', false), /authorized/i);
 });
 
 test('guided bridge launches only fixed presets and serves its verified report', async () => {

@@ -1,4 +1,4 @@
-export type GuidedPresetId = 'orders-baseline' | 'orders-recovery';
+export type GuidedPresetId = 'orders-baseline' | 'orders-recovery' | 'accessibility';
 
 export type GuidedPreset = {
   id: GuidedPresetId;
@@ -26,6 +26,13 @@ export const guidedPresets: readonly GuidedPreset[] = [
     route: '/orders',
     behavior: 'GET abort evaluation',
     expected: 'Repeats the /orders baseline, then aborts the final order-history GET. The report shows whether the page recovered, stayed loading, or the check was inconclusive.',
+  },
+  {
+    id: 'accessibility',
+    label: 'Accessibility only',
+    route: 'any page',
+    behavior: 'axe-core page check',
+    expected: 'Loads the page once, read-only, and checks six axe-core rules. It needs no workflow and runs even when a guided baseline cannot. Results are reported separately from async reliability findings.',
   },
 ];
 
