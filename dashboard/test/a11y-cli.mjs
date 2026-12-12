@@ -99,6 +99,13 @@ try {
     await page.goto('http://127.0.0.1:' + ui.httpServer.address().port)
     await page.locator('input[type=file]').setInputFiles(['detection-report.json', 'scope.json'].map(n => resolve(run.dir, n)))
     const modules = page.getByRole('region', { name: 'Module outcomes' })
+    if (run === bad) {
+      await modules.waitFor({ timeout: 5000 })
+      const body = await page.locator('body').innerText()
+      assert.match(body, /Accessibility check only/)
+      assert.match(body, /Detector checks\s*·\s*Not requested/)
+      assert.doesNotMatch(body, /older report|coverage was not recorded|Assistance not recorded/)
+    }
     await modules.waitFor({ timeout: 5000 })
     assert.match(await modules.innerText(), workflowText)
     assert.match(await modules.innerText(), /Accessibility\s*·\s*Completed/)
