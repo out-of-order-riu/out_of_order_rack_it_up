@@ -1,0 +1,60 @@
+// Run from repository root after dashboard build.
+import { createServer } from 'node:http'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { resolve } from 'node:path'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { preview } from 'vite'
+
+const out=resolve('runs','cli-test-'+Date.now())
+mkdirSync(out,{recursive:true})
+const requests=[]
+const server=createServer((req,res)=>{
+  requests.push(req.method+' '+req.url)
+  res.setHeader('Content-Type','text/html')
+  if(req.url==='/done') return res.end('ok')
+  const buttons={
+    good:'<button id="go" onclick="fetch(\'/done\').then(()=>result.textContent=\'READY\')">Show</button>',
+    noise:'<button id="go" onclick="fetch(\'/done\')">Show</button>',
+    blocked:'<button id="go" onclick="fetch(\'/write\',{method:\'POST\'})">Show</button>',
+    unsafe:'<button id="go" onclick="fetch(\'/unsafe-click\')">Delete</button>',
+    duplicate:'<button id="go">One</button><button id="go">Two</button>'
+  }
+  res.end('<output id="result"></output>'+buttons[req.url.slice(1)])
+})
+server.listen(0,'127.0.0.1')
+await once(server,'listening')
+const file=resolve(out,'fixture.json')
+writeFileSync(file,JSON.stringify({steps:[{action:'click',id:'go'}],expect:{path:'/done',id:'result',text:'READY'}}))
+let browser,ui
+try {
+  ui=await preview({root:resolve('dashboard'),preview:{host:'127.0.0.1',port:0}})
+  browser=await chromium.launch()
+  async function checkImport(dir,pattern){
+    const page=await browser.newPage()
+    await page.goto('http://127.0.0.1:'+ui.httpServer.address().port)
+    await page.locator('input[type=file]').setInputFiles(['detection-report.json','scope.json'].map(n=>resolve(dir,n)))
+    await page.getByText(pattern).first().waitFor({timeout:5000})
+    await page.screenshot({path:resolve(out,dir.split(/[\\/]/).pop()+'.png')})
+    await page.close()
+  }
+  for(const name of ['denied','good','noise','blocked','unsafe','duplicate']){
+    const child=spawn(process.execPath,['--import','tsx','src/engine/cli.ts','guided',
+      'http://127.0.0.1:'+server.address().port+'/'+name,'--workflow',file,
+      ...(name==='denied'?[]:['--authorized-local-qa'])],{stdio:['ignore','pipe','inherit']})
+    let output=''
+    child.stdout.on('data',chunk=>output+=chunk)
+    const [code]=await once(child,'exit')
+    assert.equal(code,name==='good'?0:name==='denied'?1:2)
+    if(name==='denied') {assert.equal(requests.length,0);continue}
+    const dir=output.split(' {')[0].trim()
+    const data=JSON.parse(readFileSync(resolve(dir,'detection-report.json')))
+    console.log(name,dir,data.workflow.reason)
+    assert.equal(data.workflow.reason,name==='good'?'observed':name==='noise'?'outcome-not-observed':'replay-failed')
+    await checkImport(dir,name==='good'?/Evaluation completed/:/Evaluation inconclusive/)
+  }
+  assert(!requests.some(x=>x.startsWith('POST')||x.endsWith('/unsafe-click')))
+  console.log('Guided CLI and imports passed')
+}finally{await browser?.close();await ui?.close();server.close()}

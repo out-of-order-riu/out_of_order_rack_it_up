@@ -171,3 +171,16 @@ test('opens browser files and rejects invalid JSON or wrong file types', async (
   await assert.rejects(openReport([new File([JSON.stringify([confirmed])], 'report.json'), new File(['fake'], 'baseline.png')]), /expected a PNG image/);
 });
 
+
+test('workflow imports distinguish source and require evidence for completion', () => {
+  const check = {reason:'observed', replay:true, status:'ok',requestCount:1,step:2,changed:true,requestStatus:200,requestStep:1};
+  const workflow = {source:'developer-supplied',discovered:0,attempted:3,replays:3,observed:3,
+    evaluation:'completed',reason:'observed',checks:[check,check,check]};
+  const read = data => normalize({findings:[],workflow:data}).detection.workflow;
+  assert.match(read(workflow).message,/Evaluation completed/);
+  assert.throws(()=>read({...workflow,checks:[]}));
+  assert.throws(()=>read({...workflow,source:'automatic'}));
+  assert.match(read({source:'automatic',discovered:1,attempted:1,replays:3,observed:0,
+    evaluation:'inconclusive',reason:'no-declared-outcome'}).message,/inconclusive/);
+  assert.equal(normalize({findings:[]}).detection.workflow,undefined);
+});

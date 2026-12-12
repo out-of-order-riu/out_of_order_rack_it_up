@@ -240,6 +240,36 @@ export function summarizeCoverage(value: ReturnType<typeof coverage> | undefined
   };
 }
 
+function workflowSummary(value: unknown, path: string) {
+  const data = object(value, path);
+  const source = choice('automatic', 'developer-supplied')(data.source, path);
+  const discovered = count(data.discovered, path);
+  const attempted = count(data.attempted, path);
+  const replays = count(data.replays, path);
+  const observed = count(data.observed, path);
+  if (source === 'automatic') {
+    if (observed || data.evaluation !== 'inconclusive' || data.reason !== 'no-declared-outcome') invalid(path, 'automatic workflow diagnostics');
+    return { source, message: `Automatic · ${discovered} interactions discovered · ${attempted} journeys attempted · ${replays} baseline replays completed. Workflow evaluation inconclusive. No explicit outcome supplied.` };
+  }
+  const checks = list((entry,p) => {
+    const check = object(entry,p);
+    const reason = choice('observed','replay-failed','request-missing-or-ambiguous','outcome-not-observed')(check.reason,p);
+    const replay = boolean(check.replay,p);
+    if (reason === 'observed' && (!replay || check.status !== 'ok' || check.requestCount !== 1 ||
+        check.changed !== true || count(check.requestStatus,p) < 200 || count(check.requestStatus,p) >= 300 ||
+        count(check.requestStep,p) + 1 !== check.step)) invalid(p,'successful baseline evidence');
+    return {reason, replay, step:field(check,'step',p,count)};
+  })(data.checks,path);
+  const last = checks.at(-1);
+  if (data.evaluation !== (observed === 3 ? 'completed' : 'inconclusive') || !last || discovered || checks.length !== attempted || attempted > 3 ||
+      checks.filter(c=>c.replay).length !== replays || last.reason !== data.reason ||
+      checks.filter(c=>c.reason === 'observed').length !== observed) invalid(path,'consistent guided evidence');
+  const result = observed === 3 ? 'Evaluation completed' :
+    `Evaluation inconclusive · ${last.reason.replaceAll('-', ' ')}${last.step ? ' at step '+last.step : ''}`;
+  return {source, message: `Developer-supplied baseline · ${attempted} attempted · ${replays} replays completed · expected behavior observed ${observed}/3. ${result}. No fault injection.`};
+}
+
+
 function detection(value: Fields, path: string) {
   const read = list(finding);
   const alias = field(value, 'findings', path, read);
@@ -256,10 +286,15 @@ function detection(value: Fields, path: string) {
   const halted = budget && field(budget, 'unsafeOverlapHalted', budgetPath, boolean);
   const stats = field(value, 'stats', path, object);
   const detail = field(value, 'coverage', path, coverage);
+  const workflow = field(value, 'workflow', path, workflowSummary);
+  if (workflow?.source === 'developer-supplied' && (alias?.length || confirmed?.length || suspected?.length)) {
+    invalid(path, 'guided baseline without detector findings');
+  }
   return {
+    workflow,
     coverage: summarizeCoverage(detail),
     findings: [...(confirmed ?? alias ?? []), ...(suspected ?? [])],
-    status: cancelled ? 'Cancelled' : exhausted || halted ? 'Incomplete' : 'Completion unknown',
+    status: workflow?.source === 'developer-supplied' ? 'Guided baseline' : cancelled ? 'Cancelled' : exhausted || halted ? 'Incomplete' : 'Completion unknown',
     runs: stats && field(stats, 'totalRunsExecuted', `${path}.stats`, count),
     durationMs: stats && field(stats, 'durationMs', `${path}.stats`, measure),
     diagnostics: {
