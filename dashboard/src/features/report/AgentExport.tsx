@@ -5,7 +5,7 @@ import { buildAgentEvidence } from './agentEvidence';
 const number = (value: number) => value.toLocaleString('en-US');
 
 function reduction(value: number) {
-  return value >= 0 ? `${value}% fewer estimated input tokens` : `${Math.abs(value)}% more estimated input tokens`;
+  return value >= 0 ? `${value}% fewer estimated input tokens` : `${Math.abs(value)}% larger than the original (small report; savings appear on large reports)`;
 }
 
 export function AgentExport({ report }: { report: Report }) {

@@ -34,7 +34,7 @@ export interface RunnerOptions {
   accessibility?: Accessibility;
   trace?: {saved:boolean};
   queryPair?: { parameter:string; epoch?:number; firstStep:number; path:string; values:[string,string] };
-  guidedOutcome?: { path:string; previousText?:string; selector: string; text: string };
+  guidedOutcome?: { path:string; previousText?:string; selector: string; text: string; readOnlySearchForm?: boolean };
   browser: Browser;
   /** Verified origin. Out-of-scope requests are blocked before reaching external origins. */
   origin: string;
@@ -617,9 +617,14 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
     return duplicated;
   }
 
-  async function settle(st: RunState, maxMs: number, signal?: AbortSignal): Promise<void> {
-    const end = Date.now() + maxMs;
+  async function settle(st: RunState, maxMs: number, signal?: AbortSignal, started?: { since: number; withinMs: number }): Promise<void> {
+    const begin = Date.now();
+    const end = begin + maxMs;
     await sleepAbortable(150, st, signal);
+    // A typed input may send its request after a debounce delay; wait (bounded) for one to start. Same limit as the explorer.
+    while (started && !st.aborted && !signal?.aborted && st.counter === started.since && Date.now() - begin < started.withinMs) {
+      await sleepAbortable(50, st, signal);
+    }
     while (!st.aborted && !signal?.aborted && Date.now() < end && st.inflight > 0) {
       await sleepAbortable(50, st, signal);
     }
@@ -935,6 +940,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
           if (pair) {
             await pg.waitForLoadState('networkidle',{timeout:3500});
           }
+          let lastStepStart = 0;
           for (let i = 0; i < steps.length; i += 1) {
             if (st.aborted || ctx?.signal?.aborted) break;
             if (outcome) {
@@ -944,16 +950,25 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               const target = pg.locator(step.selector);
               await target.waitFor({state:'visible', timeout:3000});
               const info = await target.evaluate((el: {
-                textContent:string; id:string; tagName:string; form:unknown; type:string;
-                autocomplete:string; readOnly:boolean; getAttribute(name:string):string|null;
-              }) => ({
-                label: [el.textContent, el.id, el.getAttribute('aria-label'), el.getAttribute('title')].join(' '),
-                button: el.tagName === 'BUTTON' && !el.form,
-                field: el.tagName === 'INPUT' && ['text','search'].includes(el.type) &&
-                  !el.form && (!el.autocomplete || el.autocomplete === 'off'),
-                writable: el.tagName === 'INPUT' && !el.readOnly,
-              }));
-              if (isDestructive(info.label) || !(step.action === 'click' ? info.button || info.field : info.field && info.writable)) {
+                textContent:string; id:string; tagName:string; type:string; autocomplete:string; readOnly:boolean;
+                form:null | {method:string; action:string; querySelector(selector:string):unknown};
+                getAttribute(name:string):string|null;
+              }, allowedOrigin: string) => {
+                const textField = el.tagName === 'INPUT' && ['text','search'].includes(el.type) &&
+                  (!el.autocomplete || el.autocomplete === 'off');
+                return {
+                  label: [el.textContent, el.id, el.getAttribute('aria-label'), el.getAttribute('title')].join(' '),
+                  button: el.tagName === 'BUTTON' && !el.form,
+                  field: textField && !el.form,
+                  // Declared read-only search contract only: a text input in a same-origin GET form with no password or file input.
+                  searchForm: textField && !!el.form && el.form.method === 'get' &&
+                    new URL(el.form.action).origin === allowedOrigin &&
+                    !el.form.querySelector('input[type=password],input[type=file]'),
+                  writable: el.tagName === 'INPUT' && !el.readOnly,
+                };
+              }, origin);
+              const control = info.field || (outcome.readOnlySearchForm === true && info.searchForm);
+              if (isDestructive(info.label) || !(step.action === 'click' ? info.button || control : control && info.writable)) {
                 throw new Error('Unsupported or unsafe guided control');
               }
               if (pair && i < pair.firstStep && step.action === 'input') {
@@ -998,6 +1013,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               }
             }
             st.currentStep = i;
+            lastStepStart = st.counter;
             await doStep(pg, steps[i] as JourneyStep, i, perturbation, notes, st, ctx?.signal);
           }
           if (st.aborted || ctx?.signal?.aborted) return;
@@ -1091,7 +1107,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
             case 'none':
               break;
           }
-          await settle(st, 2000, ctx?.signal);
+          await settle(st, 2000, ctx?.signal, steps.at(-1)?.action === 'input' ? { since: lastStepStart, withinMs: 900 } : undefined);
           if (outcome) {
             if (perturbation.kind === 'none') {
               // Retry the same strict visible, unique, exact-text contract. The

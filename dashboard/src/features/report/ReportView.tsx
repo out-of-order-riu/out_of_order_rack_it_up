@@ -3,6 +3,12 @@ import { FindingCard } from '../../components/FindingCard';
 import { AgentExport } from './AgentExport';
 import { AiInsights } from './AiInsights';
 
+const moduleNames = [['workflow', 'Guided workflow'], ['reliability', 'Async reliability'], ['accessibility', 'Accessibility']] as const;
+const moduleText = {
+  completed: 'Completed', partial: 'Partially evaluated', unsupported: 'Unsupported',
+  inconclusive: 'Inconclusive', failed: 'Failed', 'not-requested': 'Not requested',
+};
+
 const scopeMethods = {
   localhost: 'local development host',
   'well-known': 'verification file',
@@ -12,6 +18,8 @@ const scopeMethods = {
 export function ReportView({ report, open }: { report: Report; open: (finding: Finding) => void }) {
   const { scope, exploration, detection, confirmed, suspected, unclassified } = report;
   const counts = [...report.counts, report.unscored];
+  // Accessibility-only runs never request the async detector, so "coverage not recorded" would be misleading.
+  const a11yOnly = detection?.modules?.workflow.status === 'not-requested' && detection.modules.reliability.status === 'not-requested';
   const audit = detection?.accessibility;
   return <>
     <div className="report-meta panel">
@@ -27,6 +35,7 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
       <p><strong>Run status</strong> · {detection?.status ?? 'No detection report'}</p>
       {detection && <p><strong>Testing mode</strong> · {detection.workflow?.source === 'developer-supplied'
         ? 'Guided QA - fixed local workflow'
+        : a11yOnly ? 'Accessibility check only'
         : detection.workflow?.source === 'automatic'
           ? 'Automatic discovery scan'
           : 'Not recorded in this import'}</p>}
@@ -49,7 +58,7 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
           {s.endsWith('-intermediate.png') ? 'Before older response' : s.includes('-reorder-') ? 'Settled result' :
             s.includes('-baseline-') ? 'Baseline' : 'Replay'} · {i+1}</a>)}</div>
       </details>}
-      {detection && (detection.workflow?.source !== 'developer-supplied' || detection.workflow.reliability) && <p><strong>Detector checks</strong> · {coverageText(detection.coverage)}</p>}
+      {detection && (detection.workflow?.source !== 'developer-supplied' || detection.workflow.reliability) && <p><strong>Detector checks</strong> · {a11yOnly ? 'Not requested for this run' : coverageText(detection.coverage)}</p>}
       {!!detection?.outcomes?.length && <details className="diagnostics" open={detection.outcomes.some(row => row.disposition !== 'evaluated')}>
         <summary>Journey outcomes · {detection.outcomes.reduce((n,row) => n + row.completedComparisons, 0)} completed comparisons</summary>
         <p>Replay counts show which interactions ran. A completed comparison tests behavior under a changed request schedule. Only reproduced defects appear under Confirmed bugs.</p>
@@ -68,7 +77,7 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
           {row.stop && ' · stopped by '+row.stop}
         </li>)}</ul>
       </details>}
-      {detection?.workflow?.source !== 'developer-supplied' && <p className="muted">Mode · {assistanceText[report.assistance]}</p>}
+      {detection?.workflow?.source !== 'developer-supplied' && !a11yOnly && <p className="muted">Mode · {assistanceText[report.assistance]}</p>}
       {exploration && <p className="muted">
         Explored <time dateTime={exploration.exploredAt}>{exploration.exploredAt}</time> · {exploration.actions} actions · {exploration.asyncActions} async
       </p>}
@@ -84,10 +93,18 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
         </dl>
       </details>}
     </div>
+    {detection?.modules && <section className="panel" aria-label="Module outcomes">
+      <h2>Module outcomes</h2>
+      <p className="muted">Each module is evaluated on its own; a failed workflow does not block accessibility checks.</p>
+      <ul>{moduleNames.map(([key, label]) => <li key={key}>
+        <strong>{label}</strong> · {moduleText[detection.modules![key].status]}{detection.modules![key].reason && <span className="muted"> · {detection.modules![key].reason!.replaceAll('-', ' ')}</span>}
+      </li>)}</ul>
+    </section>}
     {audit && <section className="panel" aria-label="Accessibility">
       <h2>Accessibility · {audit.source} {audit.version}</h2>
-      <p>Separate guided replay · main document · {audit.status} · {audit.rules.length} selected rules</p>
+      <p>{audit.scope === 'page-load' ? 'Independent page load' : 'Separate guided replay'} · main document · {audit.status}{audit.reason ? ' (' + audit.reason.replaceAll('-', ' ') + ')' : ''} · {audit.rules.length} selected rules</p>
       {audit.status === 'completed' && <p>{audit.violations.length} rules with violations · {audit.incomplete} incomplete. These results cover only the selected checks.</p>}
+      {audit.passed && <p className="muted">Passed {audit.passed.length ? audit.passed.join(', ') : 'none'} · could not decide {audit.incompleteRules?.length ? audit.incompleteRules.join(', ') : 'none'} · not applicable {audit.inapplicable ?? 'unknown'}</p>}
       {audit.violations.map(v => <details key={v.id}>
         <summary>{v.id} · {v.impact ?? 'impact unknown'} · {v.count} affected</summary>
         <ul>{v.targets.map((target,i)=><li key={i}><code style={{overflowWrap:'anywhere'}}>{target}</code></li>)}</ul>
@@ -105,7 +122,9 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
       </ul>}
       {confirmed.length > 0
         ? <div className="findings">{confirmed.map(item => <FindingCard key={item.id} finding={item} open={open} />)}</div>
-        : <p className="empty">{detection
+        : <p className="empty">{a11yOnly
+          ? 'No async reliability checks were requested for this run, so there are no reliability findings. See Accessibility above.'
+          : detection
             ? `No confirmed findings in this import. This does not show the application is defect-free: ${coverageCaveat(detection.coverage, detection.diagnostics.inconclusive)}`
             : 'Import a detection report to see findings.'}</p>}
     </section>
