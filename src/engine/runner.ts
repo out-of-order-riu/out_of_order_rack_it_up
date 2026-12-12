@@ -1083,10 +1083,11 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
           await settle(st, 2000, ctx?.signal);
           if (outcome) {
             if (perturbation.kind === 'none') {
-              const until = Date.now() + 2500;
-              while (!st.isAborted() && Date.now() < until && !await matchesOutcome()) {
-                await sleepAbortable(100, st, ctx?.signal);
-              }
+              // Retry the same strict visible, unique, exact-text contract. The
+              // final observation below still decides the evidence after settling.
+              const { expect } = await import('playwright/test');
+              await expect.poll(async () => st.isAborted() || await matchesOutcome(),
+                { timeout: 2500, intervals: [100] }).toBe(true).catch(() => undefined);
             }
             if (pair) {
               await sleepAbortable(650,st,ctx?.signal);

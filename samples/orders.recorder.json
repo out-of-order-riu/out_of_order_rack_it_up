@@ -1,0 +1,1 @@
+{"title":"Load orders","steps":[{"type":"navigate","url":"http://127.0.0.1:5173/orders"},{"type":"click","target":"main","selectors":[["aria/Load orders"],["#load-orders"]],"offsetX":25,"offsetY":10}]}

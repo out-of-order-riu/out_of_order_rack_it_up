@@ -29,3 +29,30 @@ test('neither incidental traffic nor unchanged UI establishes the outcome', () =
     [{...event,stepIndex:1}],[{...event,url:new URL('/heartbeat',url).href}]])
     expect(run(events)).toBe('request-missing-or-ambiguous');
 });
+
+import { recordedPlan } from '../src/engine/recorder.js';
+
+const navigate = {type:'navigate',url,assertedEvents:[{type:'navigation',url,title:'Orders'}]};
+const click = {type:'click',selectors:[['aria/Show'],['#show']],offsetX:10,offsetY:20,target:'main'};
+const recording = (...steps:unknown[]) => JSON.stringify({title:'QA',steps});
+const assertion = JSON.stringify({expect:fixture.expect});
+
+test('Recorder actions use the same guided contract with a separate assertion', () => {
+  expect(recordedPlan(url, recording(navigate,click), assertion)).toEqual(parseGuided(url,raw));
+  const input = {type:'change',selectors:[['#q']],value:'red'};
+  const plan = recordedPlan(url,recording(navigate,input,{...input,value:'blue'}),
+    JSON.stringify({expect:fixture.expect,previousText:'Ruby'}));
+  expect(plan.journey.steps.map(s=>s.value)).toEqual(['red','blue']);
+});
+
+test('Recorder refuses alternate targets, scripts, unsafe selectors and embedded expectations', () => {
+  for (const action of [{type:'waitForExpression',expression:'true'}, {...click,frame:[0]},
+    {...click,selectors:[['#delete']]},{...click,selectors:[['#a'],['#b']]},
+    {...click,selectors:[['#a','#b']]},{...click,button:'secondary'}, {...click,target:'popup'},
+    {...click,script:'x'}, {...click,assertedEvents:[]},navigate]) {
+    expect(()=>recordedPlan(url,recording(navigate,action),assertion)).toThrow();
+  }
+  for (const spec of ['{}',raw,'{"steps":[]}']) expect(()=>recordedPlan(url,recording(navigate,click),spec)).toThrow();
+  expect(()=>recordedPlan(url,recording({...navigate,url:url+'/other'},click),assertion)).toThrow();
+  expect(()=>recordedPlan(url,recording(click),assertion)).toThrow();
+});

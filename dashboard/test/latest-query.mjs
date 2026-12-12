@@ -30,8 +30,14 @@ server.listen(0,'127.0.0.1')
 await once(server,'listening')
 try{
   for(const name of ['buggy','fixed','missing','unstable']){
+    const url='http://127.0.0.1:'+server.address().port+'/'+name
+    const recording=resolve(root,'flow.json')
+    const assertions=resolve(root,'expected.json')
+    writeFileSync(recording,JSON.stringify({title:'Search',steps:[{type:'navigate',url},
+      ...['red','blue'].map(value=>({type:'change',target:'main',selectors:[['#q']],value}))]}))
+    writeFileSync(assertions,JSON.stringify({previousText:spec.previousText,expect:spec.expect}))
     const child=spawn(process.execPath,['--import','tsx','src/engine/cli.ts','guided',
-      'http://127.0.0.1:'+server.address().port+'/'+name,'--workflow',file,'--authorized-local-qa',
+      url,...(name==='buggy'||name==='fixed'?['--recording',recording,'--workflow',assertions]:['--workflow',file]),'--authorized-local-qa',
       '--evaluate','--latest-query','term',...(name==='unstable'?[]:['--repeatable-date'])],{stdio:['ignore','pipe','inherit']})
     let output=''
     child.stdout.on('data',b=>output+=b)

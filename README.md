@@ -10,6 +10,16 @@ OutOfOrder scans authorized running websites and displays the results in a local
 
 See the [Mealie milestone](MEALIE_MILESTONE.md) for the schedule and limitations. Its run folders, helper scripts and private sessions are local to the original test setup and are excluded from the checkout.
 
+## Recorded guided checks
+
+Export JSON from [Chrome Recorder](https://developer.chrome.com/docs/devtools/recorder/reference) on a disposable local fixture. Keep recordings and session data under ignored `runs/`. From the root with Paper & Grain running:
+
+```powershell
+npm.cmd run outoforder -- guided http://127.0.0.1:5173/orders --authorized-local-qa --recording samples/orders.recorder.json --workflow samples/orders.expect.json --evaluate
+```
+
+Use one matching navigation and 1–8 main-page primary clicks or text changes with a unique simple CSS ID alternative. Remove an incompatible viewport step in Recorder (fixed desktop 1280×800). Click offsets and alternate locator hints are metadata. Playwright operates on the validated element. Frames, scripts, key presses and additional navigations are rejected. Supply the GET path, result locator and exact expected text independently. For paired search changes, supply `previousText` and use `--evaluate --latest-query <parameter>`. Without evaluation the result covers baseline expectations only.
+
 ## Run the dashboard with the demo shop
 
 Use PowerShell and Node.js 22 or newer. From this repository root, install dependencies and build the scanner once:

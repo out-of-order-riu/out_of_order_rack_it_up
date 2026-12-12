@@ -2,6 +2,7 @@ import { open, mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { close, launch } from './browser.js';
+import { recordedPlan } from './recorder.js';
 import { parseGuided, guidedEvidence, pairEvidence, queryPair } from './guided.js';
 import { evaluateSafetyPolicy, runDetectionEngine } from '../detect/engine.js';
 import { loadBindingsFile } from '../detect/bindingsConfig.js';
@@ -175,23 +176,28 @@ program
     }
   });
 
+async function readPlan(path: string, limit: number) {
+  const file = await open(path, 'r');
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > limit) throw new Error('Expected a small regular file');
+    return await file.readFile('utf8');
+  } finally { await file.close(); }
+}
+
 program.command('guided <url>')
   .description('Check a read-only loopback workflow and optionally evaluate failure recovery')
   .option('--evaluate', 'evaluate a final-step GET abort through the detector', false)
   .option('--storage-state <file>', 'existing synthetic fixture Playwright session')
   .option('--latest-query <parameter>', 'compare forward and reversed overlapping search GETs')
   .option('--repeatable-date', 'use reproducible browser Date values for paired inputs', false)
-  .requiredOption('--workflow <file>', 'local JSON fixture plan')
+  .option('--recording <file>', 'Chrome Recorder JSON with simple ID actions')
+  .requiredOption('--workflow <file>', 'local plan, or independent expectations when using --recording')
   .requiredOption('--authorized-local-qa', 'confirm permission for this disposable loopback fixture')
-  .action(async (url: string, opts: {latestQuery?:string;repeatableDate:boolean;workflow:string; evaluate:boolean; storageState?:string}) => {
-    const file = await open(opts.workflow, 'r');
-    let raw: string;
-    try {
-      const stat = await file.stat();
-      if (!stat.isFile() || stat.size > 8192) throw new Error('Expected a small regular file');
-      raw = await file.readFile('utf8');
-    } finally { await file.close(); }
-    const plan = parseGuided(url, raw);
+  .action(async (url: string, opts: {recording?:string;latestQuery?:string;repeatableDate:boolean;workflow:string; evaluate:boolean; storageState?:string}) => {
+    const raw = await readPlan(opts.workflow, 8192);
+    const plan = opts.recording === undefined ? parseGuided(url, raw)
+      : recordedPlan(url, await readPlan(opts.recording, 65536), raw);
     if ((opts.repeatableDate && !opts.latestQuery) || (opts.latestQuery && !opts.evaluate)) {
       throw new Error('Latest-query testing requires --evaluate and a paired declaration');
     }
