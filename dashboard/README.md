@@ -8,26 +8,28 @@ cd dashboard
 npm.cmd ci
 ```
 
-## Adaptive QA Advisor
+## Adaptive QA Planner
 
 Set `ADAPTION_API_KEY` and `ADAPTION_MODEL` in the ignored `dashboard/.env` file or the bridge environment.
-Choose an available hosted model (the [quickstart](https://docs.adaptionlabs.ai/inference-stacks/quickstart/) uses `qwen3.5-397b`) or a configured `stack:<slug>`.
+Use the verified hosted model `gemma-4-26b-a4b-it` or a configured `stack:<slug>`.
 Keep both variables server-side. Restart `npm.cmd run bridge` after changes.
 Run `npm.cmd run dev` in a second dashboard terminal, open http://127.0.0.1:5174 and choose
-`offline-demo/detection-report.json` with **Choose report files**. Find **Adaptive QA Advisor** and click **Analyze Coverage**.
+`offline-demo/detection-report.json` with **Choose report files**. Find **Adaptive QA Planner** and click **Analyze Coverage**.
 
 Each click makes one potentially billable [Responses API](https://docs.adaptionlabs.ai/api/resources/responses/methods/create) request when configured.
-Only allowlisted statistics and evaluation categories from the agent evidence JSON leave the bridge.
+Preview the anonymous evidence before sending. All recorded journeys contribute to reason counts. Up to six representative rows are sent. The mapping to local journey IDs stays in the browser.
+Optionally enter a short public description and intended behavior, then select **Include context**. Edits clear consent. Avoid any private details.
 The request [overrides stack defaults](https://docs.adaptionlabs.ai/inference-stacks/generate-a-model-response/) to disable tools, memory and self-improvement and sets storage off.
 Switching reports discards pending advice. An already submitted request may still incur charges.
-The bridge computes completeness from the report. The model suggests limitations, prioritized checks, proposed expectations and uncertainty.
-Compare each reference with the matching section of the downloaded agent JSON. Review all suggestions manually. Validation cannot establish factual accuracy.
+The dashboard computes recorded journey coverage locally. The bridge chooses applicable categories and evidence references. The model proposes manual checks, expectations, prerequisites and unknowns. Validation cannot establish factual accuracy.
+Use **Reviewed** to record review only. **Copy QA Plan** and **Download QA Plan** include the submitted context and review status. Save the plan before navigating away or analyzing again. The coding-agent export stays independent.
 
 ### Optional live verification
 
 From `dashboard`, run `node --env-file=.env test/adaption-live.mjs` to send three requests.
 Append `defect`, `control` or `partial` to send just one. With shell credentials omit `--env-file=.env`.
-The script prints the requested and returned model (when supplied), elapsed milliseconds, token usage when available and validated advice.
+The planner cases are `missing`, `baseline`, `music` and `accessibility`. Each selected case sends one request.
+The script prints the returned model (or configured fallback), elapsed milliseconds, token usage when available and validated advice.
 The fixtures in `test/advisor-examples.json` are projections of three saved guided reliability reports.
 
 | Example | Evidence | Review the recommendation for |

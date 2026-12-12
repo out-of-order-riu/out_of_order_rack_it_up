@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { buildAgentEvidence } from './agentEvidence';
 import { severities, type CoverageSummary, type Finding, type Report } from './report';
 import { FindingCard } from '../../components/FindingCard';
 import { AgentExport } from './AgentExport';
@@ -17,6 +19,7 @@ const scopeMethods = {
 };
 
 export function ReportView({ report, open }: { report: Report; open: (finding: Finding) => void }) {
+  const evidence = useMemo(() => buildAgentEvidence(report), [report]);
   const { scope, exploration, detection, confirmed, suspected, unclassified } = report;
   const counts = [...report.counts, report.unscored];
   // Accessibility-only runs never request the async detector, so "coverage not recorded" would be misleading.
@@ -112,9 +115,9 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
         {v.count > v.targets.length && <p>Showing the first 20 elements.</p>}
       </details>)}
     </section>}
-    <AgentExport report={report} />
+    <AgentExport evidence={evidence} />
     <AiInsights report={report} open={open} />
-    <Advisor report={report} />
+    <Advisor report={report} json={evidence.json} />
     <section aria-labelledby="confirmed">
       <h2 id="confirmed">Confirmed bugs <span className="total">{confirmed.length}</span></h2>
       {detection && <ul className="counts" aria-label="Severity counts">

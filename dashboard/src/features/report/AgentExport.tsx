@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react';
-import type { Report } from './report';
-import { buildAgentEvidence } from './agentEvidence';
+import { useState } from 'react';
+import type { AgentEvidence } from './agentEvidence';
 
 const number = (value: number) => value.toLocaleString('en-US');
 
@@ -8,8 +7,7 @@ function reduction(value: number) {
   return value >= 0 ? `${value}% fewer estimated input tokens` : `${Math.abs(value)}% larger than the original (small report; savings appear on large reports)`;
 }
 
-export function AgentExport({ report }: { report: Report }) {
-  const evidence = useMemo(() => buildAgentEvidence(report), [report]);
+export function AgentExport({ evidence }: { evidence: AgentEvidence }) {
   const [message, setMessage] = useState('');
   const { stats } = evidence;
 

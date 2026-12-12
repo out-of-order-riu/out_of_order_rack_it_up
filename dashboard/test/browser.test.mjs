@@ -465,3 +465,66 @@ for (const [folder, bugs] of [['01-mealie-31',1], ['02-mealie-32',0], ['03-ineli
     });
   });
 }
+
+test('planner isolates local IDs, previews consent, exports review and calls once per click', async () => {
+  await withPage(async page => {
+    page.setDefaultTimeout(6000);
+    await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+    const requests = [];
+    const context = 'Show only tracks matching the latest query.';
+    await page.route('**/api/adaption/coverage', route => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({json:{
+        provider:'Adaption', model:'fixture', latencyMs:321, usage:{total_tokens:99},
+        recommendations:[{ category:'expected-behavior', reference:'J1', basis:'no-correctness-checks',
+          check:'Compare two song searches.', expectation:'Only matches for the latest query should remain.',
+          prerequisite:'Choose two distinct tracks.', uncertainty:'Matching rules are unknown.' }],
+      }});
+    });
+    const journeys = [{journeyId:'private-journey',disposition:'no-correctness-checks'},
+      {journeyId:'other',disposition:'evaluated'}];
+    await importFiles(page,[json('report.json',{findings:[],coverage:{journeys}})]);
+    const panel = page.getByRole('region',{name:'Adaptive QA Planner'});
+    await panel.getByText(/1 of 2 recorded journeys fully evaluated.*50%/).waitFor();
+    await panel.locator('textarea').fill(context);
+    const preview = panel.locator('pre');
+    assert.doesNotMatch(await preview.textContent(),/private-journey|latest query/);
+    await panel.getByLabel(/Include context/).check();
+    assert.match(await preview.textContent(),/latest query/);
+    const analyze = panel.getByRole('button',{name:'Analyze Coverage'});
+    await analyze.click();
+    await panel.getByLabel('Reviewed').check();
+    await panel.getByText('Copy QA Plan').click();
+    await panel.getByText('QA plan copied.').waitFor();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(copied,/Deterministic observations[\s\S]*Developer context[\s\S]*latest query[\s\S]*AI proposals[\s\S]*Reviewed[\s\S]*Outstanding work/);
+    assert.doesNotMatch(copied,/private-journey/);
+    const download = page.waitForEvent('download');
+    await panel.getByText('Download QA Plan').click();
+    assert.equal(await readFile(await (await download).path(),'utf8'),copied.replaceAll('\r\n','\n'));
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].context,context);
+    assert.doesNotMatch(JSON.stringify(requests),/private-journey/);
+    await panel.locator('textarea').fill('Another example');
+    await analyze.click();
+    await panel.getByText('Compare two song searches.').waitFor();
+    assert.equal(await panel.getByLabel('Reviewed').isChecked(),false);
+    assert.equal(requests.length,2);
+    assert.equal(requests[1].context,undefined);
+  });
+});
+
+test('planner separates accessibility only from unknown legacy coverage', async () => {
+  await withPage(async page => {
+    page.setDefaultTimeout(5000);
+    await importFiles(page,[json('report.json',{findings:[],modules:{
+      workflow:{status:'not-requested'},reliability:{status:'not-requested'},accessibility:{status:'completed'},
+    }})]);
+    const panel = page.getByRole('region',{name:'Adaptive QA Planner'});
+    await panel.getByText('Reliability evaluation not requested').waitFor();
+    assert.doesNotMatch(await panel.innerText(), /%|baseline/i);
+    await page.getByRole('button',{name:'Overview'}).click();
+    await importFiles(page,[json('report.json',empty)]);
+    await panel.getByText('Recorded journey coverage unknown').waitFor();
+  });
+});
