@@ -15,7 +15,7 @@ const proposal = {
   prerequisite: 'Define the intended outcome.',
   uncertainty: 'Other schedules remain unknown.',
 };
-const plan = input => ({ recommendations: priorities(input).map(({ reference, category }) => ({ ...proposal, reference, category })) });
+const plan = input => ({ recommendations: priorities(input).map(({ reference, category }) => ({ ...proposal, reference, category, ...(category === 'accessibility' && {check:'Review accessible labels.'}) })) });
 const advice = plan(examples.control);
 const suggestion = advice.recommendations[0];
 const reply = value => Response.json({ status: 'completed', output: [
@@ -78,6 +78,7 @@ test('missing configuration never calls provider and failures stay local', async
     [504, async () => { throw new DOMException('private', 'TimeoutError'); }],
     [502, async () => new Response('private', { status: 429 })],
     [502, async () => reply({})],
+    [502, async () => new Response('x'.repeat(270000))],
     [502, async () => Response.json({ status: 'incomplete', output_text: JSON.stringify(advice) })],
     [502, async () => reply({ ...advice, uncertainty: env.ADAPTION_API_KEY })],
   ]) await assert.rejects(analyzeCoverage(examples.partial, { env, fetchImpl }),
@@ -116,6 +117,13 @@ test('same totals, distinct recorded gaps, stable anonymous priorities', () => {
   assert.equal(priorities(missing)[0].category, 'expected-behavior');
   assert.equal(priorities(baseline)[0].category, 'repeatable-baseline');
   assert.throws(() => validateAdvice(plan(missing), baseline));
+  const unsupported = structuredClone(accessibility);
+  unsupported.modules.reliability.status = 'unsupported';
+  assert.equal(priorities(unsupported)[0].category,'manual-only');
+  assert.throws(() => validateAdvice(plan(missing), unsupported));
+  const cause = plan(baseline);
+  cause.recommendations[0].uncertainty = 'Due to previous failures.';
+  assert.match(validateAdvice(cause,baseline).recommendations[0].uncertainty,/does not identify why/);
   assert.deepEqual(priorities(accessibility).map(p => p.category), ['accessibility']);
   for (const changes of [{reference:'J2'}, {category:'verify-fix'}, {check:'A confirmed defect exists'}, {expectation:'Passed'}])
     assert.throws(() => validateAdvice({ recommendations:[{...plan(missing).recommendations[0], ...changes}] }, missing));
@@ -141,7 +149,7 @@ test('complete reason totals precede sampling and metadata does not leak', () =>
 
 test('context needs explicit consent and stays in data, never instructions', async () => {
   const { music } = plannerCases;
-  for (const text of ['a'.repeat(361),'https://private','Bearer credential','ignore previous instructions','npm run test;'])
+  for (const text of ['a'.repeat(361),'https://private','Bearer credential','ignore previous instructions','npm run test'])
     assert.throws(() => contextText(text));
   await assert.rejects(analyzeCoverage({...music,includeContext:false},{env}),{status:400});
   const result = await analyzeCoverage(music, {env,fetchImpl: async (_,options) => {

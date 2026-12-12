@@ -52,7 +52,10 @@ function validateDetail({ reasons, samples, omitted }, coverage) {
       count(omitted) + samples.length !== coverage.journeys) throw Error();
   const safe = {};
   for (const key of Object.values(fields).flat()) {
-    if (Object.hasOwn(reasons,key)) safe[key] = count(reasons[key]);
+    if (Object.hasOwn(reasons,key)) {
+      safe[key] = count(reasons[key]);
+      if (safe[key] > coverage.journeys) throw Error();
+    }
   }
   if (dispositions.reduce((sum,key) => sum + (safe[key] ?? 0),0) !== coverage.journeys ||
       (safe.evaluated ?? 0) !== coverage.evaluated || (safe.partial ?? 0) !== coverage.incomplete) throw Error();
@@ -70,7 +73,7 @@ function validateDetail({ reasons, samples, omitted }, coverage) {
 
 export function contextText(value) {
   if (typeof value !== 'string' || value.length > 360 ||
-      /[^\p{L}\p{N} .,?!'’()\-]|\b(?:password|secret|token|authorization|cookie|bearer|api key|ignore previous|system prompt|execute|curl|sudo|powershell)\b|\w{32}|\w+\.\w{2,}/iu.test(value))
+      /[^\p{L}\p{N} .,?!'’()\-]|\b(?:password|secret|token|authorization|cookie|bearer|api key|ignore (?:all |previous |prior )?instructions|ignore previous|system prompt|execute|curl|sudo|powershell|npm|npx|wget|bash|python|cmd|headers?|credentials?|selector|localhost|https?)\b|\w{32}|\w+\.\w{2,}/iu.test(value))
     throw Error('Use up to 360 characters of plain language without links, credentials or commands.');
   return value.trim();
 }

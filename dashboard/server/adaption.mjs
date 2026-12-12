@@ -46,7 +46,7 @@ export function priorities(t) {
       if (t.workflow?.reliability.status === 'inconclusive')
         add('testing.workflow','repeatable-baseline','Inconclusive reliability comparison');
       if (t.coverage.excludedActions || t.diagnostics.skippedUnsafe)
-        add('testing.coverage','manual-only','Excluded or safety-skipped operations');
+        add(t.coverage.excludedActions ? 'testing.coverage' : 'testing.diagnostics','manual-only','Excluded or safety-skipped operations');
       if (['failed','inconclusive','partial'].includes(rel) && !items.length)
         add('testing.modules.reliability','repeatable-baseline','Reliability ' + rel);
     }
@@ -89,10 +89,13 @@ export function validateAdvice(value, testing) {
     const content = Object.fromEntries(fields.map(field => [field, prose(item[field])]));
     const text = Object.values(content).join(' ');
     if (!/\bshould\b/i.test(content.expectation) ||
-        /\b(?:confirmed|defects?|bugs?|passed|verified|engine supports|automatically|run tests|node|python|git|docker|wget|eval|javascript|execute|app is correct)\b|[=&#/]/i.test(text)) throw Error();
+        /\b(?:confirmed|defects?|bugs?|passed|verified|engine supports|automatically|run tests|node|python|git|docker|wget|eval|javascript|execute|app is correct|tested successfully|no issues|fully tested|now supported|all tests|npx|pip|sh|zsh|terminal|chmod|rm|install)\b|[=&#/]/i.test(text)) throw Error();
     if ((slot.category === 'accessibility' || testing.modules?.reliability.status === 'not-requested') &&
         /reliability|race condition|response order|reorder|perturbation|async/i.test(text)) throw Error();
     if (slot.category !== 'accessibility' && /accessibility violation|axe-core/i.test(text)) throw Error();
+    if (slot.category === 'repeatable-baseline' && slot.basis === 'baseline-unusable')
+      content.uncertainty = 'The report does not identify why this baseline was unusable.';
+    if (slot.category === 'accessibility' && !/accessib|keyboard|focus|label|screen reader|contrast|alt text|tab key/i.test(text)) throw Error();
     return { ...slot, ...content };
   });
   return { recommendations };
@@ -126,7 +129,15 @@ export async function analyzeCoverage(input, { env = process.env, fetchImpl = fe
       }),
     });
     if (!response.ok) throw Error();
-    data = await response.json();
+    // Bound the entire response, including any provider reasoning outside output_text.
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 256 * 1024) throw Error();
+      chunks.push(chunk);
+    }
+    data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch (error) {
     if (signal.aborted || error.name === 'TimeoutError') throw failure(504, 'Adaption timed out. Try again later.');
     throw failure(502, 'Adaption unavailable. Check bridge configuration and try again later.');
