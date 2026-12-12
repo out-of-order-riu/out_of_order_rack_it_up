@@ -61,6 +61,19 @@ export async function auditPage(page: Page, scope: NonNullable<Accessibility['sc
   } finally { clearTimeout(timer); }
 }
 
+// Client-rendered apps are an empty shell at the load event, so wait for the network and DOM to go quiet first.
+// shortcut: stops after 5s of network plus 3s of DOM changes and misses content that appears after a longer pause; raise the limits if needed.
+async function settle(page: Page): Promise<void> {
+  await page.waitForLoadState('networkidle', {timeout:5000}).catch(() => undefined);
+  let last = -1;
+  for (let i = 0; i < 10; i += 1) {
+    const count = Number(await page.evaluate('document.getElementsByTagName("*").length').catch(() => last));
+    if (count === last) return;
+    last = count;
+    await page.waitForTimeout(300);
+  }
+}
+
 /**
  * Audits one authorized page without any guided workflow. The context blocks out-of-scope
  * requests and every non-read-only request, matching the scanner and runner.
@@ -79,6 +92,7 @@ export async function auditUrl(browser: Browser, url: string, origin: string): P
     const response = await page.goto(url, {waitUntil:'load', timeout:10_000}).catch(() => null);
     if (!response?.ok()) return {...pendingAudit(), scope:'page-load', reason:'navigation-failed'};
     if (!/html/i.test(response.headers()['content-type'] ?? '')) return {...pendingAudit(), scope:'page-load', reason:'not-html'};
+    await settle(page);
     return await auditPage(page, 'page-load');
   } finally { await context.close().catch(() => undefined); }
 }
