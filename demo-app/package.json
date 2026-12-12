@@ -1,0 +1,30 @@
+{
+  "name": "outoforder-demo-shop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node src/server.mjs",
+    "build": "node --check src/server.mjs && node --check src/client.js && node -e \"require('node:fs').cpSync('src', 'dist', { recursive: true })\"",
+    "start": "node dist/server.mjs",
+    "test": "node --test test/api.test.mjs test/browser.test.mjs",
+    "dev:react": "node react/server.mjs --dev",
+    "build:react": "node --check react/server.mjs && tsc -p react/tsconfig.json && vite build react",
+    "start:react": "node react/server.mjs",
+    "test:react": "node --test test/react.test.mjs"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright": "1.65.2",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

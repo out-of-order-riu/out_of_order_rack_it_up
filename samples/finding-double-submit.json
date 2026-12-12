@@ -1,0 +1,101 @@
+{
+  "id": "finding-double-submit-001",
+  "type": "double-submit",
+  "severity": "Critical",
+  "evidence": {
+    "dataDuplicated": true,
+    "dataLost": false,
+    "uiStuck": false,
+    "wrongPageEffect": false,
+    "consoleOnly": false,
+    "diff": [
+      {
+        "field": "api",
+        "baseline": "{\"orders\":[{\"item\":\"React Handbook\",\"amount\":49}],\"orderCount\":1}",
+        "perturbed": "{\"orders\":[{\"item\":\"React Handbook\",\"amount\":49},{\"item\":\"React Handbook\",\"amount\":49}],\"orderCount\":2}"
+      },
+      {
+        "field": "visibleText",
+        "baseline": "Order confirmed! Total orders: 1 ($49.00)",
+        "perturbed": "Order confirmed! Total orders: 2 ($98.00)"
+      }
+    ]
+  },
+  "journey": {
+    "id": "journey-repeat-click-pay",
+    "name": "Repeat click on Pay now",
+    "pageUrl": "http://localhost:3000/checkout",
+    "template": "repeat-click",
+    "priority": 95,
+    "steps": [
+      {
+        "action": "goto",
+        "url": "http://localhost:3000/checkout"
+      },
+      {
+        "action": "click",
+        "selector": "#pay-btn",
+        "actionId": "act-pay-submit",
+        "httpMethod": "POST",
+        "label": "Pay now"
+      },
+      {
+        "action": "click",
+        "selector": "#pay-btn",
+        "delayMs": 30,
+        "actionId": "act-pay-submit",
+        "httpMethod": "POST",
+        "label": "Pay now"
+      }
+    ]
+  },
+  "failingOrder": {
+    "kind": "duplicate",
+    "stepIndex": 1,
+    "delayMs": 30
+  },
+  "requestTimeline": [
+    {
+      "index": 0,
+      "method": "POST",
+      "url": "http://localhost:3000/api/checkout",
+      "sentAt": 110,
+      "deliveredAt": 340,
+      "status": 201,
+      "stepIndex": 1,
+      "completed": true
+    },
+    {
+      "index": 1,
+      "method": "POST",
+      "url": "http://localhost:3000/api/checkout",
+      "sentAt": 140,
+      "deliveredAt": 380,
+      "status": 201,
+      "stepIndex": 2,
+      "completed": true
+    }
+  ],
+  "baselineTimeline": [
+    {
+      "index": 0,
+      "method": "POST",
+      "url": "http://localhost:3000/api/checkout",
+      "sentAt": 110,
+      "deliveredAt": 330,
+      "status": 201,
+      "stepIndex": 1,
+      "completed": true
+    }
+  ],
+  "screenshots": {
+    "baseline": "runs/screenshots/journey-repeat-click-pay-baseline.png",
+    "failing": "runs/screenshots/journey-repeat-click-pay-duplicate-1.png"
+  },
+  "consoleErrors": [],
+  "reproductions": {
+    "passed": 3,
+    "total": 3
+  },
+  "summary": "Double-clicking 'Pay now' created 2 duplicate orders instead of 1"
+}

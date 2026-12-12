@@ -1,0 +1,12 @@
+{
+  "target": "http://127.0.0.1:51610/checkout",
+  "origin": "http://127.0.0.1:51610",
+  "method": "localhost",
+  "reason": "Local development host",
+  "verifiedAt": "2026-12-08T15:39:19.845Z",
+  "limits": {
+    "maxExtraPerSecond": 5,
+    "maxDuplicatesPerAction": 1,
+    "allowDestructive": false
+  }
+}

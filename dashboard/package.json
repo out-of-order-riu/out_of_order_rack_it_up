@@ -1,0 +1,26 @@
+{
+  "name": "outoforder-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
+    "bridge": "node server/bridge.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5174 --strictPort",
+    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test test/report.test.mjs test/bridge.test.mjs test/export.test.mjs",
+    "test:browser": "node --test test/browser.test.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright": "1.65.2",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

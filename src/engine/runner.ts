@@ -1,0 +1,1175 @@
+import { mkdir } from 'node:fs/promises';
+import { relative, resolve, sep } from 'node:path';
+import type { Browser, BrowserContext, Page, Route } from 'playwright';
+import type {
+  BrowserErrorEvent,
+  DuplicateInteractionEvidence,
+  ExecutionContext,
+  ExecutionMetadata,
+  ExecutionStatus,
+  HangProbeResult,
+  IsolationStatus,
+  Journey,
+  JourneyExecutor,
+  JourneyStep,
+  Perturbation,
+  RequestEvent,
+  RunResult,
+} from '../contracts.js';
+import {
+  assignRequestIdentities,
+  fingerprintRequestBody,
+} from '../detect/requestIdentity.js';
+import { installWebSocketGuard, newContext } from './browser.js';
+import {
+  createLimiter,
+  isInScope,
+  isReadOnlyMethod,
+  type Limiter,
+} from './scope.js';
+
+export interface RunnerOptions {
+  browser: Browser;
+  /** Verified origin. Out-of-scope requests are blocked before reaching external origins. */
+  origin: string;
+  /** Directory for screenshots (written to <outDir>/screenshots). */
+  outDir: string;
+  /** Shared rate limiter for scanner-added requests. A fresh per-run duplicate cap is applied on top. */
+  limiter?: Limiter;
+  /**
+   * Default false (read-only): non-GET/HEAD/OPTIONS requests are blocked before reaching the backend
+   * and reset endpoints are NOT called automatically.
+   */
+  allowMutations?: boolean;
+  /**
+   * When true (default when allowMutations is true), a mutating run fails closed if reset is
+   * missing or returns a non-2xx response (when concurrency === 1).
+   */
+  requireResetForMutations?: boolean;
+  /** Same-origin POST endpoint that resets a disposable backend before mutating runs. null disables. */
+  resetUrl?: string | null;
+  /** GET paths whose JSON bodies are recorded as RunResult.apiState. Defaults to []. */
+  apiProbes?: string[];
+  /** Per-run budget when the caller gives no timeoutMs. */
+  defaultTimeoutMs?: number;
+  /** How long a reorder/hang/navigate-away waits for an expected request to show up after the steps finish. */
+  stallMs?: number;
+  /** After a `fail: timeout`, how long to let the app's own timeout/error handling run before snapshotting (default 3000). */
+  timeoutObserveMs?: number;
+  /**
+   * Runs executed at the same time (default 1). Backend reset is only safe when runs are serialized,
+   * so with concurrency > 1 the reset is skipped and runs report isolationStatus 'shared'
+   * (B then downgrades duplicate findings to suspected). Use >1 only with per-run isolated backends.
+   */
+  concurrency?: number;
+  /** Playwright storageState file so every run starts logged in. */
+  storageState?: string;
+  /** Retries after an infrastructure crash (default 1). */
+  crashRetries?: number;
+}
+
+const NETWORK_CONSOLE_PATTERN =
+  /Failed to load resource|net::ERR_|ERR_FAILED|ERR_ABORTED|status of [45]\d\d/i;
+
+function tag(p: Perturbation): string {
+  switch (p.kind) {
+    case 'none':
+      return 'baseline';
+    case 'reorder':
+      return `reorder-${p.deliveryOrder.join('-')}`;
+    case 'fail':
+      return `fail-${p.requestIndex}-${p.mode}`;
+    case 'duplicate':
+      return `dup-${p.stepIndex}`;
+    case 'hang':
+      return `hang-${p.requestIndex}`;
+    case 'navigate-away':
+      return `nav-${p.requestIndex}`;
+  }
+}
+
+/** Runs in the page after the screenshot: strips noise, marks non-rendered elements `hidden`. */
+const SNAPSHOT_SCRIPT = `(() => {
+  const body = document.body;
+  if (!body) return { text: '', html: '' };
+  const text = (body.innerText || '').replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim();
+  body.querySelectorAll('*').forEach((el) => {
+    if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ visibilityProperty: true })) {
+      el.setAttribute('hidden', '');
+    }
+  });
+  body.querySelectorAll('script, style, noscript').forEach((el) => el.remove());
+  body.querySelectorAll('[style]').forEach((el) => el.removeAttribute('style'));
+  return { text, html: body.outerHTML };
+})()`;
+
+interface Held {
+  route: Route;
+  respond: () => Promise<boolean>;
+}
+
+class RunState {
+  readonly t0 = Date.now();
+  readonly timeline: RequestEvent[] = [];
+  readonly consoleErrors: string[] = [];
+  readonly browserErrors: BrowserErrorEvent[] = [];
+  readonly held = new Map<number, Held>();
+  readonly observedOrder: number[] = [];
+  readonly unmatchedRequests: string[] = [];
+  readonly hungRoutes: Route[] = [];
+  readonly duplicateLimiter = createLimiter({ maxDuplicatesPerAction: 1 });
+  private lastDeliveredAt = -1;
+  counter = 0;
+  inflight = 0;
+  currentStep = 0;
+  stepsDoneAt: number | undefined;
+  lastArrivalAt = 0;
+  failTargetSeen = false;
+  failTargetApplied = false;
+  failTargetDone = false;
+  hangSeenAt: number | undefined;
+  navHeld: Held | undefined;
+  duplicateInteraction: DuplicateInteractionEvidence | undefined;
+  unauthorizedMutationBlocked = false;
+  appCrashed = false;
+  aborted = false;
+  cancelled = false;
+  timedOut = false;
+
+  now(): number {
+    return Date.now() - this.t0;
+  }
+
+  isAborted(): boolean {
+    return this.aborted;
+  }
+
+  /** Monotonic release timestamp so consecutive pump() deliveries never tie on 1ms boundaries. */
+  nextDeliveredAt(minSentAt: number): number {
+    const candidate = Math.max(this.now(), minSentAt, this.lastDeliveredAt + 1);
+    this.lastDeliveredAt = candidate;
+    return candidate;
+  }
+}
+
+function sleepAbortable(ms: number, st: RunState, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || st.aborted || signal?.aborted) return Promise.resolve();
+  return new Promise((resolvePromise) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolvePromise();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolvePromise();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function isMutatingJourneyOrPerturbation(journey: Journey, perturbation: Perturbation): boolean {
+  if (perturbation.kind === 'duplicate') return true;
+  return journey.steps.some(
+    (step) => step.httpMethod !== undefined && !isReadOnlyMethod(step.httpMethod),
+  );
+}
+
+export function createRunner(options: RunnerOptions): JourneyExecutor {
+  const origin = new URL(options.origin).origin;
+  const sharedLimiter = options.limiter ?? createLimiter();
+  const allowMutations = options.allowMutations ?? false;
+  const requireResetForMutations = options.requireResetForMutations ?? allowMutations;
+  const resetUrl = options.resetUrl ?? null;
+  const apiProbes = options.apiProbes ?? [];
+  const defaultTimeoutMs = options.defaultTimeoutMs ?? 15_000;
+  const stallMs = options.stallMs ?? 1500;
+  const timeoutObserveMs = options.timeoutObserveMs ?? 3000;
+  const concurrency = Math.max(1, options.concurrency ?? 1);
+  const crashRetries = options.crashRetries ?? 1;
+  let runCounter = 0;
+
+  async function acquireExtra(st: RunState, signal?: AbortSignal): Promise<boolean> {
+    while (!sharedLimiter.tryExtraRequest()) {
+      if (st.aborted || signal?.aborted) return false;
+      await sleepAbortable(50, st, signal);
+    }
+    return !st.aborted && !signal?.aborted;
+  }
+
+  async function resetBackend(
+    signal?: AbortSignal,
+  ): Promise<{ isolationStatus: IsolationStatus; resetVerified: boolean; error?: string }> {
+    if (!allowMutations) {
+      return { isolationStatus: 'unknown', resetVerified: false };
+    }
+    if (concurrency > 1) {
+      return { isolationStatus: 'shared', resetVerified: false };
+    }
+    if (resetUrl === null) {
+      return {
+        isolationStatus: 'unknown',
+        resetVerified: false,
+        error: 'No reset endpoint configured for mutating execution',
+      };
+    }
+    if (!isInScope(resetUrl, origin)) {
+      return {
+        isolationStatus: 'unknown',
+        resetVerified: false,
+        error: `Reset URL "${resetUrl}" is outside verified origin ${origin}`,
+      };
+    }
+    try {
+      const timeoutSignal = AbortSignal.timeout(3000);
+      const combinedSignal = signal
+        ? AbortSignal.any([timeoutSignal, signal])
+        : timeoutSignal;
+      const res = await fetch(resetUrl, {
+        method: 'POST',
+        redirect: 'manual',
+        signal: combinedSignal,
+      });
+      if (res.status >= 300 && res.status < 400) {
+        return {
+          isolationStatus: 'unknown',
+          resetVerified: false,
+          error: `Reset endpoint returned redirect HTTP ${res.status} (redirects blocked by same-origin policy)`,
+        };
+      }
+      if (res.ok) {
+        return { isolationStatus: 'isolated', resetVerified: true };
+      }
+      return {
+        isolationStatus: 'unknown',
+        resetVerified: false,
+        error: `Reset endpoint returned HTTP ${res.status}`,
+      };
+    } catch (err) {
+      return {
+        isolationStatus: 'unknown',
+        resetVerified: false,
+        error: `Reset endpoint request failed: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  async function installRoutes(
+    context: BrowserContext,
+    st: RunState,
+    p: Perturbation,
+    notes: Record<string, unknown>,
+  ): Promise<void> {
+    const reorderSet = p.kind === 'reorder' ? new Set(p.deliveryOrder) : new Set<number>();
+    const reorderIdentityMap = new Map<string, number>();
+    if (
+      p.kind === 'reorder' &&
+      p.deliveryIdentities &&
+      p.deliveryIdentities.length === p.deliveryOrder.length
+    ) {
+      for (let i = 0; i < p.deliveryOrder.length; i += 1) {
+        const idKey = p.deliveryIdentities[i];
+        const logicalIdx = p.deliveryOrder[i];
+        if (idKey !== undefined && logicalIdx !== undefined) {
+          reorderIdentityMap.set(idKey, logicalIdx);
+        }
+      }
+    }
+
+    await installWebSocketGuard(context, origin, allowMutations);
+
+    await context.route('**/*', async (route) => {
+      const req = route.request();
+      const url = req.url();
+      const method = req.method().toUpperCase();
+
+      if (/^https?:\/\//i.test(url) && !isInScope(url, origin)) {
+        await route.abort('blockedbyclient').catch(() => undefined);
+        return;
+      }
+
+      if (!allowMutations && !isReadOnlyMethod(method)) {
+        st.unauthorizedMutationBlocked = true;
+        notes.blockedUnauthorizedMutation = `${method} ${url}`;
+        await route.abort('blockedbyclient').catch(() => undefined);
+        return;
+      }
+
+      const rt = req.resourceType();
+      if (rt !== 'fetch' && rt !== 'xhr') {
+        await route.continue().catch(() => undefined);
+        return;
+      }
+
+      // Index is assigned synchronously, in dispatch order.
+      const index = st.counter++;
+      const step = st.currentStep;
+      const body = req.postData();
+      const sentAt = st.now();
+      const ev: RequestEvent = {
+        index,
+        method,
+        url,
+        sentAt,
+        deliveredAt: sentAt,
+        stepIndex: step,
+        completed: false,
+      };
+      if (body !== null && body.length > 0) {
+        const fp = fingerprintRequestBody(body);
+        if (fp) ev.requestBodyFingerprint = fp;
+      }
+      st.timeline.push(ev);
+      const identities = assignRequestIdentities(st.timeline);
+      const identity = identities[identities.length - 1];
+      if (identity) ev.identity = identity;
+      st.lastArrivalAt = sentAt;
+
+      const matchesTarget = (targetIndex: number, targetIdentityKey?: string): boolean => {
+        if (targetIdentityKey !== undefined && identity !== undefined) {
+          return identity.key === targetIdentityKey;
+        }
+        return index === targetIndex;
+      };
+
+      const deliver = async (
+        respond: () => Promise<void>,
+        status?: number,
+        markCompleted = true,
+      ): Promise<boolean> => {
+        try {
+          await respond();
+          ev.deliveredAt = st.nextDeliveredAt(ev.sentAt);
+          if (status !== undefined) ev.status = status;
+          ev.completed = markCompleted;
+          return true;
+        } catch (err) {
+          notes.routeDeliveryError =
+            err instanceof Error ? err.message.split('\n')[0] : String(err);
+          ev.completed = false;
+          return false;
+        }
+      };
+
+      try {
+        if (p.kind === 'fail' && matchesTarget(p.requestIndex, p.requestIdentityKey)) {
+          st.failTargetSeen = true;
+          try {
+            if (p.mode === 'timeout') {
+              ev.failedMode = 'timeout';
+              ev.status = 0;
+              ev.completed = false;
+              st.hungRoutes.push(route); // held until run ends
+              st.failTargetApplied = true;
+            } else if (p.mode === 'abort') {
+              const ok = await deliver(() => route.abort('failed'), 0, false);
+              if (ok) {
+                ev.failedMode = 'abort';
+                st.failTargetApplied = true;
+              }
+            } else if (p.mode === '500') {
+              const ok = await deliver(
+                () =>
+                  route.fulfill({
+                    status: 500,
+                    contentType: 'application/json',
+                    body: '{"error":"injected"}',
+                  }),
+                500,
+                true,
+              );
+              if (ok) {
+                ev.failedMode = '500';
+                st.failTargetApplied = true;
+              }
+            } else {
+              const ok = await deliver(
+                () =>
+                  route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: '{bad json',
+                  }),
+                200,
+                true,
+              );
+              if (ok) {
+                ev.failedMode = 'malformed';
+                st.failTargetApplied = true;
+              }
+            }
+          } finally {
+            st.failTargetDone = true;
+          }
+          return;
+        }
+
+        if (p.kind === 'hang' && matchesTarget(p.requestIndex, p.requestIdentityKey)) {
+          st.hangSeenAt = st.now();
+          st.hungRoutes.push(route);
+          return;
+        }
+
+        st.inflight += 1;
+        let response;
+        try {
+          response = await route.fetch({ maxRedirects: 0 });
+        } catch {
+          st.inflight -= 1;
+          const ok = await deliver(() => route.abort('failed'), 0, false);
+          if (ok) ev.failedMode = 'abort';
+          return;
+        }
+
+        const location = response.headers()['location'];
+        if (response.status() >= 300 && response.status() < 400 && location) {
+          const resolved = new URL(location, url).href;
+          if (!isInScope(resolved, origin)) {
+            st.inflight -= 1;
+            await deliver(() => route.abort('blockedbyclient'), 0, false);
+            return;
+          }
+        }
+
+        const respond = async (): Promise<void> => {
+          try {
+            await route.fulfill({ response });
+          } finally {
+            await response.dispose().catch(() => undefined);
+          }
+        };
+        const status = response.status();
+
+        if (p.kind === 'navigate-away' && matchesTarget(p.requestIndex, p.requestIdentityKey)) {
+          st.inflight -= 1;
+          st.navHeld = {
+            route,
+            respond: () => deliver(respond, status, true),
+          };
+          return;
+        }
+
+        if (p.kind === 'reorder') {
+          let matchedReorderIndex: number | undefined;
+          if (reorderIdentityMap.size > 0 && identity !== undefined) {
+            matchedReorderIndex = reorderIdentityMap.get(identity.key);
+          } else if (reorderSet.has(index)) {
+            matchedReorderIndex = index;
+          }
+
+          if (matchedReorderIndex !== undefined) {
+            const slot = matchedReorderIndex;
+            st.inflight -= 1;
+            st.held.set(slot, {
+              route,
+              respond: async () => {
+                const ok = await deliver(respond, status, true);
+                if (ok) st.observedOrder.push(slot);
+                return ok;
+              },
+            });
+            st.lastArrivalAt = st.now();
+            return;
+          }
+
+          if (identity) {
+            st.unmatchedRequests.push(identity.key);
+          }
+        }
+
+        await deliver(respond, status, true);
+        st.inflight -= 1;
+      } catch {
+        // page or context closed mid-flight; event remains incomplete
+      }
+    });
+  }
+
+  /** Releases held responses in exact `order`, waiting for each to arrive. Returns missing indices. */
+  async function pump(st: RunState, order: number[], signal?: AbortSignal): Promise<number[]> {
+    for (let i = 0; i < order.length; i += 1) {
+      const target = order[i] as number;
+      for (;;) {
+        const h = st.held.get(target);
+        if (h) {
+          st.held.delete(target);
+          await h.respond();
+          break;
+        }
+        const quietSince = Math.max(st.stepsDoneAt ?? Number.POSITIVE_INFINITY, st.lastArrivalAt);
+        if (st.aborted || signal?.aborted || (st.stepsDoneAt !== undefined && st.now() - quietSince > stallMs)) {
+          for (const [idx, held] of [...st.held.entries()].sort((a, b) => a[0] - b[0])) {
+            st.held.delete(idx);
+            await held.respond();
+          }
+          return order.slice(i);
+        }
+        await sleepAbortable(10, st, signal);
+      }
+    }
+    return [];
+  }
+
+  async function doStep(
+    page: Page,
+    step: JourneyStep,
+    index: number,
+    p: Perturbation,
+    notes: Record<string, unknown>,
+    st: RunState,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (step.delayMs && step.delayMs > 0) await sleepAbortable(step.delayMs, st, signal);
+    if (st.aborted || signal?.aborted) return false;
+    const opt = { timeout: 5000 };
+    let duplicated = false;
+    switch (step.action) {
+      case 'goto':
+      case 'navigate':
+        await page.goto(step.url ?? page.url(), { waitUntil: 'load', timeout: 10_000 });
+        break;
+      case 'wait':
+        break;
+      case 'input': {
+        const loc = page.locator(step.selector ?? 'input').first();
+        const isSelect =
+          (await loc.evaluate<string, undefined>('(el) => el.tagName.toLowerCase()', undefined, opt)) === 'select';
+        if (isSelect) await loc.selectOption(step.value ?? '', opt);
+        else await loc.fill(step.value ?? '', opt);
+        break;
+      }
+      case 'click': {
+        const loc = page.locator(step.selector ?? 'body').first();
+        if (p.kind === 'duplicate' && p.stepIndex === index) {
+          const key = step.actionId ?? `step-${index}`;
+          if (st.duplicateLimiter.tryDuplicate(key) && (await acquireExtra(st, signal))) {
+            const first = loc.click({ ...opt });
+            await sleepAbortable(p.delayMs ?? 30, st, signal);
+            const disabledBeforeSecond = await loc.isDisabled().catch(() => false);
+            if (disabledBeforeSecond) {
+              await first;
+              st.duplicateInteraction = {
+                stepIndex: index,
+                attemptsExecuted: 1,
+                suppressedByClientUi: true,
+              };
+              notes.duplicateSecondClick = 'second-click-blocked';
+              duplicated = true;
+            } else {
+              const second = loc.click({ timeout: 3000 }).then(
+                () => 'clicked' as const,
+                () => 'second-click-blocked' as const,
+              );
+              await first;
+              const outcome = await second;
+              notes.duplicateSecondClick = outcome;
+              if (outcome === 'clicked') {
+                st.duplicateInteraction = {
+                  stepIndex: index,
+                  attemptsExecuted: 2,
+                  suppressedByClientUi: false,
+                };
+              } else {
+                const disabledAfter = await loc.isDisabled().catch(() => false);
+                st.duplicateInteraction = {
+                  stepIndex: index,
+                  attemptsExecuted: 1,
+                  suppressedByClientUi: disabledAfter,
+                };
+              }
+              duplicated = true;
+            }
+          }
+        } else {
+          await loc.click({ ...opt });
+        }
+        break;
+      }
+    }
+    if (p.kind === 'duplicate' && p.stepIndex === index) notes.duplicateApplied = duplicated;
+    st.lastArrivalAt = st.now();
+    return duplicated;
+  }
+
+  async function settle(st: RunState, maxMs: number, signal?: AbortSignal): Promise<void> {
+    const end = Date.now() + maxMs;
+    await sleepAbortable(150, st, signal);
+    while (!st.aborted && !signal?.aborted && Date.now() < end && st.inflight > 0) {
+      await sleepAbortable(50, st, signal);
+    }
+    await sleepAbortable(100, st, signal);
+  }
+
+  async function probeHang(
+    page: Page,
+    st: RunState,
+    thresholdMs: number,
+    signal?: AbortSignal,
+  ): Promise<HangProbeResult> {
+    const started = st.hangSeenAt ?? st.now();
+    const attempted: Array<'cancel' | 'back' | 'link'> = [];
+    let cancelResponded = false;
+    let backResponded = false;
+    let linkResponded = false;
+    const domOf = async (): Promise<string> => page.content().catch(() => '');
+
+    const cancel = page.getByRole('button', { name: /cancel|stop|abort/i }).first();
+    if (!st.aborted && (await cancel.isVisible().catch(() => false))) {
+      attempted.push('cancel');
+      const before = await domOf();
+      const urlBefore = page.url();
+      await cancel.click({ timeout: 1500 }).catch(() => undefined);
+      await sleepAbortable(300, st, signal);
+      cancelResponded = (await domOf()) !== before || page.url() !== urlBefore;
+    }
+
+    const links = await page
+      .locator('a[href]')
+      .evaluateAll((as) => as.map((a) => (a as unknown as { href: string }).href))
+      .catch(() => [] as string[]);
+    const here = page.url();
+    const link = links.find(
+      (h) => /^https?:/.test(h) && isInScope(h, origin) && h.split('#')[0] !== here.split('#')[0],
+    );
+    const historyBefore = await page.evaluate('history.length').catch(() => 1);
+    if (!st.aborted && link) {
+      attempted.push('link');
+      await page.goto(link, { timeout: 4000, waitUntil: 'commit' }).then(
+        () => {
+          linkResponded = true;
+        },
+        () => undefined,
+      );
+    }
+
+    if (!st.aborted && (Number(historyBefore) > 1 || link)) {
+      attempted.push('back');
+      const urlBefore = page.url();
+      await page.goBack({ timeout: 3000, waitUntil: 'commit' }).catch(() => null);
+      backResponded = page.url() !== urlBefore;
+    }
+
+    const remaining = thresholdMs - (st.now() - started);
+    if (remaining > 0) await sleepAbortable(remaining, st, signal);
+
+    return {
+      cancelResponded,
+      backResponded,
+      linkResponded,
+      elapsedMs: st.now() - started,
+      attemptedControls: attempted,
+    };
+  }
+
+  const runOnce: JourneyExecutor = async (
+    journey: Journey,
+    perturbation: Perturbation,
+    ctx?: ExecutionContext,
+  ): Promise<RunResult> => {
+    const st = new RunState();
+    runCounter += 1;
+    const budgetMs = ctx?.timeoutMs ?? defaultTimeoutMs;
+    const shotDir = resolve(options.outDir, 'screenshots');
+    const screenshotPath = resolve(shotDir, `${journey.id}-${tag(perturbation)}-${runCounter}.png`);
+    const notes: Record<string, unknown> = {};
+
+    let status: ExecutionStatus = 'ok';
+    let failureReason: string | undefined;
+    let replayCompleted = false;
+    let hangProbe: HangProbeResult | undefined;
+    let missing: string[] = [];
+    let applied = perturbation.kind === 'none';
+    let isolationStatus: IsolationStatus = 'unknown';
+    let resetVerified = false;
+    let cleanupAcknowledged = false;
+    let context: BrowserContext | undefined;
+    let finalUrl = journey.pageUrl;
+    let visibleText = '';
+    let domHtml = '';
+    const apiState: Record<string, unknown> = {};
+
+    const relativeShotPath = relative(process.cwd(), screenshotPath).split(sep).join('/');
+
+    // Fast-path cancellation before allocating any browser context.
+    if (ctx?.signal?.aborted) {
+      st.cancelled = true;
+      st.aborted = true;
+      return {
+        journeyId: journey.id,
+        perturbation,
+        finalUrl,
+        visibleText: '',
+        domHtml: '',
+        apiState: {},
+        consoleErrors: [],
+        browserErrors: [],
+        requestTimeline: [],
+        screenshotPath: relativeShotPath,
+        durationMs: st.now(),
+        execution: {
+          status: 'cancelled',
+          replayCompleted: false,
+          perturbationApplied: false,
+          timedOut: false,
+          cancelled: true,
+          underlyingCancelled: true,
+          cleanupAcknowledged: true,
+          isolationStatus: 'unknown',
+          resetVerified: false,
+          failureReason: 'Execution cancelled before browser context allocation',
+          diagnostics: { runIndex: runCounter },
+        },
+      };
+    }
+
+    // Fail closed if a reset URL was configured outside the verified origin.
+    if (resetUrl !== null && !isInScope(resetUrl, origin)) {
+      return {
+        journeyId: journey.id,
+        perturbation,
+        finalUrl,
+        visibleText: '',
+        domHtml: '',
+        apiState: {},
+        consoleErrors: [],
+        browserErrors: [],
+        requestTimeline: [],
+        screenshotPath: relativeShotPath,
+        durationMs: st.now(),
+        execution: {
+          status: 'replay-failed',
+          replayCompleted: false,
+          perturbationApplied: false,
+          timedOut: false,
+          cancelled: false,
+          underlyingCancelled: false,
+          cleanupAcknowledged: true,
+          isolationStatus: 'unknown',
+          resetVerified: false,
+          failureReason: `Reset URL "${resetUrl}" is outside verified origin ${origin}`,
+          diagnostics: { runIndex: runCounter },
+        },
+      };
+    }
+
+    const mutating = isMutatingJourneyOrPerturbation(journey, perturbation);
+    if (mutating && !allowMutations) {
+      return {
+        journeyId: journey.id,
+        perturbation,
+        finalUrl,
+        visibleText: '',
+        domHtml: '',
+        apiState: {},
+        consoleErrors: [],
+        browserErrors: [],
+        requestTimeline: [],
+        screenshotPath: relativeShotPath,
+        durationMs: st.now(),
+        execution: {
+          status: 'replay-failed',
+          replayCompleted: false,
+          perturbationApplied: false,
+          timedOut: false,
+          cancelled: false,
+          underlyingCancelled: false,
+          cleanupAcknowledged: true,
+          isolationStatus: 'unknown',
+          resetVerified: false,
+          failureReason: 'Mutating journey/perturbation blocked because runner is in read-only mode',
+          diagnostics: { runIndex: runCounter },
+        },
+      };
+    }
+
+    const onAbort = (): void => {
+      st.cancelled = true;
+      st.aborted = true;
+    };
+
+    try {
+      const resetOutcome = await resetBackend(ctx?.signal);
+      isolationStatus = resetOutcome.isolationStatus;
+      resetVerified = resetOutcome.resetVerified;
+      if (resetOutcome.error) notes.resetError = resetOutcome.error;
+
+      // Fail closed for ANY run when mutations are enabled and reset prerequisites failed,
+      // preventing unannotated mutating steps from reaching the backend without a verified reset.
+      if (allowMutations && requireResetForMutations && concurrency === 1 && !resetVerified) {
+        return {
+          journeyId: journey.id,
+          perturbation,
+          finalUrl,
+          visibleText: '',
+          domHtml: '',
+          apiState: {},
+          consoleErrors: [],
+          browserErrors: [],
+          requestTimeline: [],
+          screenshotPath: relativeShotPath,
+          durationMs: st.now(),
+          execution: {
+            status: 'replay-failed',
+            replayCompleted: false,
+            perturbationApplied: false,
+            timedOut: false,
+            cancelled: false,
+            underlyingCancelled: false,
+            cleanupAcknowledged: true,
+            isolationStatus,
+            resetVerified: false,
+            failureReason:
+              resetOutcome.error ?? 'Backend reset failed; refusing to run mutating experiment',
+            diagnostics: { ...notes, runIndex: runCounter },
+          },
+        };
+      }
+
+      if (ctx?.signal?.aborted) {
+        st.cancelled = true;
+        st.aborted = true;
+      } else {
+        await mkdir(shotDir, { recursive: true });
+        context = await newContext(options.browser, options.storageState);
+        ctx?.signal?.addEventListener('abort', onAbort, { once: true });
+        if (ctx?.signal?.aborted) onAbort();
+        const pg = await context.newPage();
+        pg.on('console', (m) => {
+          if (m.type() === 'error') {
+            const text = m.text();
+            st.consoleErrors.push(text);
+            st.browserErrors.push({
+              kind: NETWORK_CONSOLE_PATTERN.test(text) ? 'network-error' : 'console-error',
+              message: text,
+            });
+          }
+        });
+        pg.on('pageerror', (e) => {
+          const msg = /^Uncaught/.test(e.message) ? e.message : `Uncaught ${e.name}: ${e.message}`;
+          st.consoleErrors.push(msg);
+          const isRejection =
+            /unhandled.*rejection/i.test(e.message) || e.name === 'UnhandledRejection';
+          const errEv: BrowserErrorEvent = {
+            kind: isRejection ? 'unhandled-rejection' : 'page-error',
+            message: e.message,
+          };
+          if (e.stack) errEv.stack = e.stack;
+          st.browserErrors.push(errEv);
+        });
+        pg.on('crash', () => {
+          st.appCrashed = true;
+        });
+        pg.on('dialog', (d) => void d.dismiss());
+        await installRoutes(context, st, perturbation, notes);
+
+        const order = perturbation.kind === 'reorder' ? perturbation.deliveryOrder : [];
+        const pumpDone =
+          perturbation.kind === 'reorder'
+            ? pump(st, order, ctx?.signal)
+            : Promise.resolve<number[]>([]);
+
+        const body = async (): Promise<void> => {
+          const steps = journey.steps;
+          if (steps[0]?.action !== 'goto') {
+            await pg.goto(journey.pageUrl, { waitUntil: 'load', timeout: 10_000 });
+          }
+          for (let i = 0; i < steps.length; i += 1) {
+            if (st.aborted || ctx?.signal?.aborted) break;
+            st.currentStep = i;
+            await doStep(pg, steps[i] as JourneyStep, i, perturbation, notes, st, ctx?.signal);
+          }
+          if (st.aborted || ctx?.signal?.aborted) return;
+          st.stepsDoneAt = st.now();
+          st.lastArrivalAt = Math.max(st.lastArrivalAt, st.now());
+          replayCompleted = true;
+
+          switch (perturbation.kind) {
+            case 'reorder': {
+              const never = await pumpDone;
+              if (never.length > 0) {
+                missing = never.map((i) => `request#${i}`);
+                applied = false;
+                failureReason = `Requests never arrived to be reordered: ${missing.join(', ')}`;
+              } else {
+                applied = st.observedOrder.length === order.length;
+                if (!applied) {
+                  failureReason = `Observed delivery count (${st.observedOrder.length}) did not match requested order (${order.length})`;
+                }
+              }
+              break;
+            }
+            case 'fail': {
+              const end = Date.now() + stallMs;
+              while (!st.failTargetDone && !st.isAborted() && Date.now() < end) {
+                await sleepAbortable(20, st, ctx?.signal);
+              }
+              applied = st.failTargetApplied;
+              if (applied && perturbation.mode === 'timeout') {
+                await sleepAbortable(timeoutObserveMs, st, ctx?.signal);
+              }
+              if (!applied) {
+                missing = [
+                  perturbation.requestIdentityKey ?? `request#${perturbation.requestIndex}`,
+                ];
+                failureReason = st.failTargetSeen
+                  ? `Fault delivery failed for target ${missing[0]}`
+                  : `Target ${missing[0]} never occurred`;
+              }
+              break;
+            }
+            case 'duplicate':
+              applied = notes.duplicateApplied === true && st.duplicateInteraction !== undefined;
+              if (!applied) {
+                failureReason = 'Duplicate was refused by the scope limiter or step was not a click';
+              }
+              break;
+            case 'hang': {
+              const end = Date.now() + stallMs;
+              while (st.hangSeenAt === undefined && !st.isAborted() && Date.now() < end) {
+                await sleepAbortable(20, st, ctx?.signal);
+              }
+              applied = st.hangSeenAt !== undefined;
+              if (applied) {
+                hangProbe = await probeHang(
+                  pg,
+                  st,
+                  perturbation.probeTimeoutMs ?? 5000,
+                  ctx?.signal,
+                );
+              } else {
+                missing = [
+                  perturbation.requestIdentityKey ?? `request#${perturbation.requestIndex}`,
+                ];
+                failureReason = `Target ${missing[0]} never occurred`;
+              }
+              break;
+            }
+            case 'navigate-away': {
+              const end = Date.now() + stallMs;
+              while (!st.navHeld && !st.isAborted() && Date.now() < end) {
+                await sleepAbortable(20, st, ctx?.signal);
+              }
+              const heldNav = st.navHeld;
+              if (heldNav) {
+                await pg.goto(perturbation.navigateToUrl, { waitUntil: 'load', timeout: 10_000 });
+                await sleepAbortable(perturbation.releaseAfterMs ?? 300, st, ctx?.signal);
+                applied = await heldNav.respond();
+                if (!applied) {
+                  failureReason = 'Held navigate-away response failed to deliver';
+                }
+              } else {
+                applied = false;
+                missing = [
+                  perturbation.requestIdentityKey ?? `request#${perturbation.requestIndex}`,
+                ];
+                failureReason = `Target ${missing[0]} never occurred`;
+              }
+              break;
+            }
+            case 'none':
+              break;
+          }
+          await settle(st, 2000, ctx?.signal);
+        };
+
+        let timer: NodeJS.Timeout | undefined;
+        const timeout = new Promise<'timeout'>((r) => {
+          timer = setTimeout(() => {
+            r('timeout');
+          }, Math.max(1000, budgetMs - 1500));
+        });
+        const cancelPromise = new Promise<'cancelled'>((r) => {
+          if (ctx?.signal?.aborted) {
+            r('cancelled');
+            return;
+          }
+          ctx?.signal?.addEventListener(
+            'abort',
+            () => {
+              r('cancelled');
+            },
+            { once: true },
+          );
+        });
+
+        try {
+          const outcome = await Promise.race([
+            body().then(() => 'done' as const),
+            timeout,
+            cancelPromise,
+          ]);
+          if (outcome === 'timeout') {
+            st.timedOut = true;
+            st.aborted = true;
+          } else if (outcome === 'cancelled') {
+            st.cancelled = true;
+            st.aborted = true;
+          }
+        } catch (err) {
+          if (!st.cancelled) {
+            status = 'replay-failed';
+            failureReason = `Step ${st.currentStep} failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`;
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+
+        if (!st.cancelled) {
+          finalUrl = pg.url();
+          await pg.screenshot({ path: screenshotPath, timeout: 3000 }).catch(() => undefined);
+          const snap = (await pg.evaluate(SNAPSHOT_SCRIPT).catch(() => ({ text: '', html: '' }))) as {
+            text: string;
+            html: string;
+          };
+          visibleText = snap.text;
+          domHtml = snap.html;
+          if (!st.appCrashed) {
+            for (const path of apiProbes) {
+              try {
+                const probeUrl = new URL(path, origin).href;
+                if (!isInScope(probeUrl, origin)) continue;
+                const r = await context.request.get(probeUrl, {
+                  timeout: 3000,
+                  failOnStatusCode: false,
+                  maxRedirects: 0,
+                });
+                if (r.status() >= 300 && r.status() < 400) continue;
+                if (r.ok()) apiState[path] = await r.json().catch(() => r.text());
+              } catch {
+                // probe failed; leave it out
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      status = 'infrastructure-crash';
+      failureReason = err instanceof Error ? err.message.split('\n')[0] : String(err);
+    } finally {
+      ctx?.signal?.removeEventListener('abort', onAbort);
+      st.aborted = true;
+
+      // Explicitly abort any still-held routes before tearing down the context.
+      for (const held of st.held.values()) {
+        await held.route.abort('aborted').catch(() => undefined);
+      }
+      st.held.clear();
+      for (const hung of st.hungRoutes) {
+        await hung.abort('aborted').catch(() => undefined);
+      }
+      st.hungRoutes.length = 0;
+      if (st.navHeld) {
+        await st.navHeld.route.abort('aborted').catch(() => undefined);
+        st.navHeld = undefined;
+      }
+
+      if (context) {
+        if (typeof context.unrouteAll === 'function') {
+          await context.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => undefined);
+        }
+        try {
+          await context.close();
+          cleanupAcknowledged = true;
+        } catch {
+          cleanupAcknowledged = false;
+        }
+      } else {
+        cleanupAcknowledged = true;
+      }
+    }
+
+    if (st.cancelled) status = 'cancelled';
+    else if (st.timedOut && status === 'ok') status = 'timeout';
+    else if (st.appCrashed && status === 'ok') status = 'application-crash';
+    else if (st.unauthorizedMutationBlocked && status === 'ok') {
+      status = 'replay-failed';
+      applied = false;
+      failureReason = 'Unauthorized mutating request was blocked in read-only mode';
+    }
+
+    const endMs = st.now();
+    for (const ev of st.timeline) {
+      if (!ev.completed) ev.deliveredAt = Math.max(ev.sentAt, endMs);
+    }
+
+    const execution: ExecutionMetadata = {
+      status,
+      replayCompleted,
+      perturbationApplied: applied,
+      timedOut: st.timedOut,
+      cancelled: st.cancelled,
+      underlyingCancelled: (st.cancelled || st.timedOut) && cleanupAcknowledged,
+      cleanupAcknowledged,
+      isolationStatus,
+      resetVerified,
+      diagnostics: { ...notes, runIndex: runCounter },
+    };
+    if (st.duplicateInteraction) {
+      execution.duplicateInteraction = st.duplicateInteraction;
+    }
+    if (perturbation.kind === 'reorder') {
+      execution.requestedOrder = perturbation.deliveryOrder;
+      execution.observedOrder = st.observedOrder;
+    }
+    if (st.unmatchedRequests.length > 0) {
+      execution.unmatchedRequests = st.unmatchedRequests;
+    }
+    if (missing.length > 0) execution.missingRequests = missing;
+    if (failureReason) execution.failureReason = failureReason;
+
+    const result: RunResult = {
+      journeyId: journey.id,
+      perturbation,
+      finalUrl,
+      visibleText,
+      domHtml,
+      apiState,
+      consoleErrors: st.consoleErrors,
+      browserErrors: st.browserErrors,
+      requestTimeline: st.timeline,
+      screenshotPath: relativeShotPath,
+      durationMs: endMs,
+      execution,
+    };
+    if (hangProbe) result.hangProbe = hangProbe;
+    if (st.appCrashed) result.crashed = true;
+    return result;
+  };
+
+  // Simple semaphore so at most `concurrency` runs touch the backend at once.
+  let active = 0;
+  const waiting: Array<() => void> = [];
+  const acquire = async (): Promise<void> => {
+    if (active < concurrency) {
+      active += 1;
+      return;
+    }
+    await new Promise<void>((r) => waiting.push(r));
+  };
+  const release = (): void => {
+    const next = waiting.shift();
+    if (next) next();
+    else active -= 1;
+  };
+
+  return async (journey, perturbation, ctx) => {
+    await acquire();
+    try {
+      let result = await runOnce(journey, perturbation, ctx);
+      for (let attempt = 0; attempt < crashRetries; attempt += 1) {
+        const crashed = result.execution?.status === 'infrastructure-crash';
+        if (!crashed || ctx?.signal?.aborted || !options.browser.isConnected()) break;
+        result = await runOnce(journey, perturbation, ctx);
+        result.execution = {
+          ...(result.execution as ExecutionMetadata),
+          diagnostics: {
+            ...result.execution?.diagnostics,
+            retriedAfterInfrastructureCrash: attempt + 1,
+          },
+        };
+      }
+      return result;
+    } finally {
+      release();
+    }
+  };
+}

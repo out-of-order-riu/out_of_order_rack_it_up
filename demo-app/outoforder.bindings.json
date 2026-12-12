@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "inputOutputBindings": [
+    {
+      "id": "demo-shop-search-results",
+      "description": "Latest #search input query must own #rendered-query[data-query] in Paper & Grain",
+      "match": {
+        "templates": ["rapid-reinput"],
+        "controlSelector": "#search",
+        "pagePaths": ["/", "/shop"]
+      },
+      "extract": {
+        "kind": "dom-attribute",
+        "selector": "#rendered-query",
+        "attribute": "data-query",
+        "trim": true
+      }
+    }
+  ]
+}

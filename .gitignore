@@ -1,0 +1,27 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+runs/
+playwright-report/
+test-results/
+.outoforder/
+
+# Internal planning / reports / handoff docs (not needed to build or run)
+/*_REPORT.md
+/CHECKPOINT_*.md
+/IMPLEMENTATION_PLAN.md
+/INTEGRATION_CONTRACTS.md
+/Person-*.md
+/plan.md
+/PROJECT.md
+/AGENTS.md
+/writing-block.md
+
+# Generated artifacts
+test-results/
+*.tsbuildinfo
+dashboard/c3-target-proof.png

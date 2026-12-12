@@ -1,0 +1,86 @@
+{
+  "id": "finding-endless-spinner-001",
+  "type": "unhandled-failure",
+  "severity": "High",
+  "evidence": {
+    "dataDuplicated": false,
+    "dataLost": false,
+    "uiStuck": true,
+    "wrongPageEffect": false,
+    "consoleOnly": false,
+    "diff": [
+      {
+        "field": "dom",
+        "baseline": "<section id=\"orders-panel\" aria-busy=\"false\"><ul><li>Order #1001</li></ul></section>",
+        "perturbed": "<section id=\"orders-panel\" aria-busy=\"true\"><div class=\"spinner\" role=\"progressbar\">Loading orders...</div></section>"
+      },
+      {
+        "field": "console",
+        "baseline": "",
+        "perturbed": "UnhandledPromiseRejection: HTTP 500 on GET /api/orders"
+      }
+    ]
+  },
+  "journey": {
+    "id": "journey-failure-load-orders",
+    "name": "Failure injection on Load orders",
+    "pageUrl": "http://localhost:3000/orders",
+    "template": "failure",
+    "priority": 70,
+    "steps": [
+      {
+        "action": "goto",
+        "url": "http://localhost:3000/orders"
+      },
+      {
+        "action": "click",
+        "selector": "#load-orders",
+        "actionId": "act-load-orders",
+        "httpMethod": "GET",
+        "label": "Load orders"
+      }
+    ]
+  },
+  "failingOrder": {
+    "kind": "fail",
+    "requestIndex": 0,
+    "mode": "500"
+  },
+  "requestTimeline": [
+    {
+      "index": 0,
+      "method": "GET",
+      "url": "http://localhost:3000/api/orders",
+      "sentAt": 100,
+      "deliveredAt": 220,
+      "status": 500,
+      "failedMode": "500",
+      "stepIndex": 1,
+      "completed": true
+    }
+  ],
+  "baselineTimeline": [
+    {
+      "index": 0,
+      "method": "GET",
+      "url": "http://localhost:3000/api/orders",
+      "sentAt": 100,
+      "deliveredAt": 260,
+      "status": 200,
+      "stepIndex": 1,
+      "completed": true
+    }
+  ],
+  "screenshots": {
+    "baseline": "runs/screenshots/journey-failure-load-orders-baseline.png",
+    "failing": "runs/screenshots/journey-failure-load-orders-fail-0-500.png"
+  },
+  "consoleErrors": [
+    "UnhandledPromiseRejection: HTTP 500 on GET /api/orders"
+  ],
+  "reproductions": {
+    "passed": 3,
+    "total": 3
+  },
+  "summary": "HTTP 500 on GET /api/orders left the UI stuck in an endless loading spinner"
+}

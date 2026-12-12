@@ -1,0 +1,405 @@
+{
+  "findings": [
+    {
+      "id": "finding-001-double-submit",
+      "type": "double-submit",
+      "evidence": {
+        "diff": [
+          {
+            "field": "visibleText",
+            "baseline": "Paper & Grain Checkout Orders Checkout Redwood Desk Tray $19.00 Orders on this page are mock records stored in memory. Create demo order Demo orders: 1",
+            "perturbed": "Paper & Grain Checkout Orders Checkout Redwood Desk Tray $19.00 Orders on this page are mock records stored in memory. Create demo order Demo orders: 2"
+          },
+          {
+            "field": "dom",
+            "baseline": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Checkout</h1><p>Redwood Desk Tray<strong>$19.00</strong></p><p>Orders on this page are mock records stored in memory.</p><button data-key=\"<MASKED>\" disabled=\"\" id=\"pay\" type=\"button\">Create demo order</button><p role=\"status\">Demo orders:<output id=\"order-count\">1</output></p><p hidden=\"\" id=\"checkout-error\" role=\"alert\">Could not create the demo order. Try again.</p></main></body></html>",
+            "perturbed": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Checkout</h1><p>Redwood Desk Tray<strong>$19.00</strong></p><p>Orders on this page are mock records stored in memory.</p><button data-key=\"<MASKED>\" disabled=\"\" id=\"pay\" type=\"button\">Create demo order</button><p role=\"status\">Demo orders:<output id=\"order-count\">2</output></p><p hidden=\"\" id=\"checkout-error\" role=\"alert\">Could not create the demo order. Try again.</p></main></body></html>"
+          },
+          {
+            "field": "api",
+            "baseline": "{\"/api/orders\":{\"orders\":[{\"id\":1,\"item\":\"Redwood Desk Tray\",\"total\":19}]}}",
+            "perturbed": "{\"/api/orders\":{\"orders\":[{\"id\":1,\"item\":\"Redwood Desk Tray\",\"total\":19},{\"id\":2,\"item\":\"Redwood Desk Tray\",\"total\":19}]}}"
+          }
+        ],
+        "dataDuplicated": true,
+        "dataLost": false,
+        "uiStuck": false,
+        "wrongPageEffect": false,
+        "consoleOnly": false,
+        "multipleRequestsObserved": true,
+        "duplicateSuspected": true,
+        "duplicateSideEffectsConfirmed": true
+      },
+      "journey": {
+        "id": "journey-repeat-click-act-4-create-demo-order",
+        "name": "Repeat click on Create demo order",
+        "pageUrl": "http://127.0.0.1:51610/checkout",
+        "template": "repeat-click",
+        "steps": [
+          {
+            "action": "goto",
+            "url": "http://127.0.0.1:51610/checkout"
+          },
+          {
+            "action": "click",
+            "selector": "#pay",
+            "actionId": "act-4-create-demo-order",
+            "httpMethod": "POST",
+            "label": "Create demo order",
+            "mutationSemantics": "idempotent"
+          }
+        ],
+        "priority": 78
+      },
+      "failingOrder": {
+        "kind": "duplicate",
+        "stepIndex": 1,
+        "delayMs": 30
+      },
+      "requestTimeline": [
+        {
+          "index": 0,
+          "method": "POST",
+          "url": "http://127.0.0.1:51610/api/orders",
+          "sentAt": 130,
+          "deliveredAt": 645,
+          "status": 201,
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "POST|http://127.0.0.1:51610/api/orders|step:1#0",
+            "method": "POST",
+            "normalizedUrl": "http://127.0.0.1:51610/api/orders",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        },
+        {
+          "index": 1,
+          "method": "POST",
+          "url": "http://127.0.0.1:51610/api/orders",
+          "sentAt": 160,
+          "deliveredAt": 677,
+          "status": 201,
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "POST|http://127.0.0.1:51610/api/orders|step:1#1",
+            "method": "POST",
+            "normalizedUrl": "http://127.0.0.1:51610/api/orders",
+            "occurrence": 1,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "baselineTimeline": [
+        {
+          "index": 0,
+          "method": "POST",
+          "url": "http://127.0.0.1:51610/api/orders",
+          "sentAt": 139,
+          "deliveredAt": 667,
+          "status": 201,
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "POST|http://127.0.0.1:51610/api/orders|step:1#0",
+            "method": "POST",
+            "normalizedUrl": "http://127.0.0.1:51610/api/orders",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "screenshots": {
+        "baseline": "runs/c6-buggy-checkout-1796744359330/screenshots/journey-repeat-click-act-4-create-demo-order-baseline-1.png",
+        "failing": "runs/c6-buggy-checkout-1796744359330/screenshots/journey-repeat-click-act-4-create-demo-order-dup-1-7.png"
+      },
+      "consoleErrors": [],
+      "reproductions": {
+        "passed": 3,
+        "total": 3
+      },
+      "summary": "Duplicate submission during \"Repeat click on Create demo order\" created duplicated persisted records",
+      "verdict": "CONFIRMED",
+      "originalPerturbation": {
+        "kind": "duplicate",
+        "stepIndex": 1,
+        "delayMs": 30
+      },
+      "fingerprint": "double-submit:ce0938f82738915f",
+      "violatedInvariants": [
+        "mutation-idempotency-isolated-backend"
+      ],
+      "confirmationAttempts": [
+        {
+          "attempt": 1,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 862,
+          "observedFingerprint": "double-submit:ce0938f82738915f"
+        },
+        {
+          "attempt": 2,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 824,
+          "observedFingerprint": "double-submit:ce0938f82738915f"
+        },
+        {
+          "attempt": 3,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 881,
+          "observedFingerprint": "double-submit:ce0938f82738915f"
+        }
+      ],
+      "requestIdentities": [
+        {
+          "key": "POST|http://127.0.0.1:51610/api/orders|step:1#0",
+          "method": "POST",
+          "normalizedUrl": "http://127.0.0.1:51610/api/orders",
+          "occurrence": 0,
+          "stepIndex": 1
+        },
+        {
+          "key": "POST|http://127.0.0.1:51610/api/orders|step:1#1",
+          "method": "POST",
+          "normalizedUrl": "http://127.0.0.1:51610/api/orders",
+          "occurrence": 1,
+          "stepIndex": 1
+        }
+      ]
+    }
+  ],
+  "confirmedFindings": [
+    {
+      "id": "finding-001-double-submit",
+      "type": "double-submit",
+      "evidence": {
+        "diff": [
+          {
+            "field": "visibleText",
+            "baseline": "Paper & Grain Checkout Orders Checkout Redwood Desk Tray $19.00 Orders on this page are mock records stored in memory. Create demo order Demo orders: 1",
+            "perturbed": "Paper & Grain Checkout Orders Checkout Redwood Desk Tray $19.00 Orders on this page are mock records stored in memory. Create demo order Demo orders: 2"
+          },
+          {
+            "field": "dom",
+            "baseline": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Checkout</h1><p>Redwood Desk Tray<strong>$19.00</strong></p><p>Orders on this page are mock records stored in memory.</p><button data-key=\"<MASKED>\" disabled=\"\" id=\"pay\" type=\"button\">Create demo order</button><p role=\"status\">Demo orders:<output id=\"order-count\">1</output></p><p hidden=\"\" id=\"checkout-error\" role=\"alert\">Could not create the demo order. Try again.</p></main></body></html>",
+            "perturbed": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Checkout</h1><p>Redwood Desk Tray<strong>$19.00</strong></p><p>Orders on this page are mock records stored in memory.</p><button data-key=\"<MASKED>\" disabled=\"\" id=\"pay\" type=\"button\">Create demo order</button><p role=\"status\">Demo orders:<output id=\"order-count\">2</output></p><p hidden=\"\" id=\"checkout-error\" role=\"alert\">Could not create the demo order. Try again.</p></main></body></html>"
+          },
+          {
+            "field": "api",
+            "baseline": "{\"/api/orders\":{\"orders\":[{\"id\":1,\"item\":\"Redwood Desk Tray\",\"total\":19}]}}",
+            "perturbed": "{\"/api/orders\":{\"orders\":[{\"id\":1,\"item\":\"Redwood Desk Tray\",\"total\":19},{\"id\":2,\"item\":\"Redwood Desk Tray\",\"total\":19}]}}"
+          }
+        ],
+        "dataDuplicated": true,
+        "dataLost": false,
+        "uiStuck": false,
+        "wrongPageEffect": false,
+        "consoleOnly": false,
+        "multipleRequestsObserved": true,
+        "duplicateSuspected": true,
+        "duplicateSideEffectsConfirmed": true
+      },
+      "journey": {
+        "id": "journey-repeat-click-act-4-create-demo-order",
+        "name": "Repeat click on Create demo order",
+        "pageUrl": "http://127.0.0.1:51610/checkout",
+        "template": "repeat-click",
+        "steps": [
+          {
+            "action": "goto",
+            "url": "http://127.0.0.1:51610/checkout"
+          },
+          {
+            "action": "click",
+            "selector": "#pay",
+            "actionId": "act-4-create-demo-order",
+            "httpMethod": "POST",
+            "label": "Create demo order",
+            "mutationSemantics": "idempotent"
+          }
+        ],
+        "priority": 78
+      },
+      "failingOrder": {
+        "kind": "duplicate",
+        "stepIndex": 1,
+        "delayMs": 30
+      },
+      "requestTimeline": [
+        {
+          "index": 0,
+          "method": "POST",
+          "url": "http://127.0.0.1:51610/api/orders",
+          "sentAt": 130,
+          "deliveredAt": 645,
+          "status": 201,
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "POST|http://127.0.0.1:51610/api/orders|step:1#0",
+            "method": "POST",
+            "normalizedUrl": "http://127.0.0.1:51610/api/orders",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        },
+        {
+          "index": 1,
+          "method": "POST",
+          "url": "http://127.0.0.1:51610/api/orders",
+          "sentAt": 160,
+          "deliveredAt": 677,
+          "status": 201,
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "POST|http://127.0.0.1:51610/api/orders|step:1#1",
+            "method": "POST",
+            "normalizedUrl": "http://127.0.0.1:51610/api/orders",
+            "occurrence": 1,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "baselineTimeline": [
+        {
+          "index": 0,
+          "method": "POST",
+          "url": "http://127.0.0.1:51610/api/orders",
+          "sentAt": 139,
+          "deliveredAt": 667,
+          "status": 201,
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "POST|http://127.0.0.1:51610/api/orders|step:1#0",
+            "method": "POST",
+            "normalizedUrl": "http://127.0.0.1:51610/api/orders",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "screenshots": {
+        "baseline": "runs/c6-buggy-checkout-1796744359330/screenshots/journey-repeat-click-act-4-create-demo-order-baseline-1.png",
+        "failing": "runs/c6-buggy-checkout-1796744359330/screenshots/journey-repeat-click-act-4-create-demo-order-dup-1-7.png"
+      },
+      "consoleErrors": [],
+      "reproductions": {
+        "passed": 3,
+        "total": 3
+      },
+      "summary": "Duplicate submission during \"Repeat click on Create demo order\" created duplicated persisted records",
+      "verdict": "CONFIRMED",
+      "originalPerturbation": {
+        "kind": "duplicate",
+        "stepIndex": 1,
+        "delayMs": 30
+      },
+      "fingerprint": "double-submit:ce0938f82738915f",
+      "violatedInvariants": [
+        "mutation-idempotency-isolated-backend"
+      ],
+      "confirmationAttempts": [
+        {
+          "attempt": 1,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 862,
+          "observedFingerprint": "double-submit:ce0938f82738915f"
+        },
+        {
+          "attempt": 2,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 824,
+          "observedFingerprint": "double-submit:ce0938f82738915f"
+        },
+        {
+          "attempt": 3,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 881,
+          "observedFingerprint": "double-submit:ce0938f82738915f"
+        }
+      ],
+      "requestIdentities": [
+        {
+          "key": "POST|http://127.0.0.1:51610/api/orders|step:1#0",
+          "method": "POST",
+          "normalizedUrl": "http://127.0.0.1:51610/api/orders",
+          "occurrence": 0,
+          "stepIndex": 1
+        },
+        {
+          "key": "POST|http://127.0.0.1:51610/api/orders|step:1#1",
+          "method": "POST",
+          "normalizedUrl": "http://127.0.0.1:51610/api/orders",
+          "occurrence": 1,
+          "stepIndex": 1
+        }
+      ]
+    }
+  ],
+  "suspectedFindings": [],
+  "flakyFindings": [],
+  "inconclusiveExperiments": [],
+  "skippedUnsafeExperiments": [],
+  "explorationTelemetry": {
+    "candidatePairsGenerated": 0,
+    "candidatePairsScored": 0,
+    "candidatePairsPruned": 0,
+    "schedulesScored": 0,
+    "uniqueSchedulesExplored": 0,
+    "adaptiveNeighborsGenerated": 0,
+    "maxQueueSizeObserved": 0,
+    "planningDurationMs": 0
+  },
+  "adaptiveDecisionTraces": {},
+  "budgetReport": {
+    "exhausted": false,
+    "cancelled": false,
+    "cancellationRequested": false,
+    "cancellationAcknowledged": true,
+    "unsafeOverlapHalted": false,
+    "skippedExperiments": 0,
+    "interruptedExperiments": 0,
+    "usage": {
+      "totalExperiments": 17,
+      "baselineRuns": 9,
+      "perturbationRuns": 5,
+      "minimizationEvaluations": 0,
+      "confirmationRuns": 3,
+      "elapsedMs": 15486
+    },
+    "limits": {
+      "maxTotalExperiments": 500,
+      "maxExperimentsPerJourney": 60,
+      "maxFaultExperiments": 16,
+      "maxReorderExperiments": 20,
+      "maxMinimizationEvaluations": 25,
+      "executionTimeoutMs": 30000,
+      "maxScanDurationMs": 300000
+    }
+  },
+  "stats": {
+    "journeysGenerated": 3,
+    "totalRunsExecuted": 17,
+    "confirmedFindings": 1,
+    "suspectedFindings": 0,
+    "flakyDropped": 0,
+    "inconclusiveCount": 0,
+    "skippedUnsafeCount": 0,
+    "durationMs": 15486
+  }
+}

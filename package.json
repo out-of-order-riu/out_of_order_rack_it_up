@@ -1,0 +1,33 @@
+{
+  "name": "outoforder-detection-engine",
+  "version": "1.0.0",
+  "description": "OutOfOrder Member 2 Detection Engine: journey generation, dependency graphs, schedule fuzzing, noise masking, state oracle, fingerprinting, and delta-debugging minimization.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests benchmarks",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:conformance": "vitest run tests/conformance.test.ts",
+    "scan": "tsx src/cli.ts",
+    "benchmark": "tsx benchmarks/racebench/cli.ts",
+    "outoforder": "tsx src/engine/cli.ts"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "commander": "^15.1.0",
+    "playwright": "^1.65.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.21.0",
+    "@types/node": "^22.13.0",
+    "eslint": "^9.21.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.0",
+    "vitest": "^3.0.8"
+  }
+}

@@ -1,0 +1,92 @@
+import { severities, type CoverageSummary, type Finding, type Report } from './report';
+import { FindingCard } from '../../components/FindingCard';
+
+const scopeMethods = {
+  localhost: 'local development host',
+  'well-known': 'verification file',
+  'meta-tag': 'verification meta tag',
+};
+
+export function ReportView({ report, open }: { report: Report; open: (finding: Finding) => void }) {
+  const { scope, exploration, detection, confirmed, suspected, unclassified } = report;
+  const counts = [...report.counts, report.unscored];
+  return <>
+    <div className="report-meta panel">
+      <p className="section-label">Target</p>
+      <p className="target">{report.target ?? 'Target not recorded in this import'}</p>
+      <p>{scope ? `Verified via ${scopeMethods[scope.method]}` : 'Scope verification unavailable. Include scope.json from the same scan to see the verified target.'}</p>
+      {scope && <p className="muted">Scope verified <time dateTime={scope.verifiedAt}>{scope.verifiedAt}</time></p>}
+      {scope?.limits && <p className="muted">
+        {scope.limits.maxExtraPerSecond} extra requests/s · {scope.limits.maxDuplicatesPerAction} duplicates/action ·
+        Destructive controls {scope.limits.allowDestructive ? 'allowed' : 'excluded'}
+      </p>}
+      <p className="muted">Imported from {report.sources.join(', ')}</p>
+      <p><strong>Run status</strong> · {detection?.status ?? 'No detection report'}</p>
+      {detection && <p><strong>Evaluation</strong> · {coverageText(detection.coverage)}</p>}
+      <p className="muted">Mode · {assistanceText[report.assistance]}</p>
+      {exploration && <p className="muted">
+        Explored <time dateTime={exploration.exploredAt}>{exploration.exploredAt}</time> · {exploration.actions} actions · {exploration.asyncActions} async
+      </p>}
+      {detection && <details className="diagnostics">
+        <summary>Run diagnostics</summary>
+        <dl>
+          <dt>Executions</dt><dd>{detection.runs ?? 'Unavailable'}</dd>
+          <dt>Detection duration</dt><dd>{detection.durationMs === undefined ? 'Unavailable' : `${detection.durationMs} ms`}</dd>
+          <dt>Flaky</dt><dd>{detection.diagnostics.flaky ?? 'Unavailable'}</dd>
+          <dt>Inconclusive</dt><dd>{detection.diagnostics.inconclusive ?? 'Unavailable'}</dd>
+          <dt>Skipped as unsafe</dt><dd>{detection.diagnostics.unsafe ?? 'Unavailable'}</dd>
+          {detection.diagnostics.reason && <><dt>Run limit</dt><dd>{detection.diagnostics.reason}</dd></>}
+        </dl>
+      </details>}
+    </div>
+    <section aria-labelledby="confirmed">
+      <h2 id="confirmed">Confirmed bugs <span className="total">{confirmed.length}</span></h2>
+      {detection && <ul className="counts" aria-label="Severity counts">
+        {[...severities, 'Unscored'].map((severity, index) => <li key={severity} className={severity.toLowerCase()}>
+          <span>{severity}</span><strong>{counts[index]}</strong>
+        </li>)}
+      </ul>}
+      {confirmed.length > 0
+        ? <div className="findings">{confirmed.map(item => <FindingCard key={item.id} finding={item} open={open} />)}</div>
+        : <p className="empty">{detection
+            ? `No confirmed findings in this import. This does not show the application is defect-free: ${coverageCaveat(detection.coverage, detection.diagnostics.inconclusive)}`
+            : 'Import a detection report to see findings.'}</p>}
+    </section>
+    <ReviewSection label="Suspected divergences" findings={suspected} open={open} />
+    <ReviewSection label="Unclassified findings" findings={unclassified} open={open} />
+  </>;
+}
+
+const assistanceText = {
+  assisted: 'Assisted: declarative semantic bindings supplied to the engine',
+  unassisted: 'Unassisted: read-only black-box scan',
+  unknown: 'Assistance not recorded in these artifacts',
+};
+
+function coverageText(summary: CoverageSummary) {
+  if (!summary.known) return 'Coverage not recorded (older report). Evaluation completeness is unknown.';
+  const parts = [`${summary.evaluated} of ${summary.journeys} journeys fully evaluated`];
+  if (summary.incomplete) parts.push(`${summary.incomplete} partial`);
+  if (summary.unevaluated) parts.push(`${summary.unevaluated} not evaluated`);
+  if (summary.skipped) parts.push(`${summary.skipped} experiments skipped or unapplied`);
+  if (summary.excludedActions) parts.push(`${summary.excludedActions} actions excluded`);
+  return parts.join(' · ');
+}
+
+function coverageCaveat(summary: CoverageSummary, inconclusive: number | undefined) {
+  const gaps = [];
+  if (!summary.known) gaps.push('coverage was not recorded');
+  else if (summary.incomplete + summary.unevaluated > 0 || summary.skipped > 0) gaps.push('coverage is partial');
+  if (inconclusive) gaps.push(`${inconclusive} experiment${inconclusive === 1 ? ' was' : 's were'} inconclusive`);
+  return gaps.length ? `${gaps.join(' and ')}.` : 'only the journeys and perturbations this scan covered were checked.';
+}
+
+function ReviewSection({ label, findings, open }: { label: string; findings: Finding[]; open: (finding: Finding) => void }) {
+  return <details className="panel review">
+    <summary>{label} <span className="total">{findings.length}</span></summary>
+    {findings.length > 0
+      ? <div className="findings">{findings.map(item => <FindingCard key={item.id} finding={item} open={open} />)}</div>
+      : <p className="muted">No entries in this import.</p>}
+  </details>;
+}
+

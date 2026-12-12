@@ -1,0 +1,249 @@
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readFile, realpath, stat, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const engineRoot = resolve(here, '../..');
+const runsRoot = resolve(engineRoot, 'runs');
+const cli = resolve(engineRoot, 'dist/engine/cli.js');
+const demoBindings = resolve(engineRoot, 'demo-app/outoforder.bindings.json');
+const idPattern = /^[a-f0-9-]{36}$/;
+const pngPattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]*\.png$/;
+const maxJson = 20 * 1024 * 1024;
+const maxPng = 10 * 1024 * 1024;
+const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+export function scannerEnvironment(environment = process.env, defaultExecutable = chromium.executablePath(), fallback = join(tmpdir(), 'outoforder-c0-browsers')) {
+  if (environment.PLAYWRIGHT_BROWSERS_PATH || existsSync(defaultExecutable) || !existsSync(fallback)) return environment;
+  return { ...environment, PLAYWRIGHT_BROWSERS_PATH: fallback };
+}
+
+function inside(child, parent) { return child.startsWith(parent + sep); }
+
+function stopChild(child) {
+  if (process.platform === 'win32' && Number.isInteger(child.pid)) {
+    spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { shell: false, windowsHide: true }).on('error', () => child.kill());
+  } else if (Number.isInteger(child.pid)) {
+    // The scanner is spawned detached, so its process group also holds Chromium.
+    try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); }
+  } else child.kill();
+}
+
+const maxRetainedJobs = 20;
+
+// Dev UI origins; override with OUTOFORDER_DASHBOARD_ORIGINS (comma-separated loopback origins).
+function dashboardOrigins(environment = process.env) {
+  const configured = (environment.OUTOFORDER_DASHBOARD_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean)
+    .filter(value => { try { const url = new URL(value); return url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.origin === value; } catch { return false; } });
+  return configured.length ? configured : ['http://127.0.0.1:5174', 'http://localhost:5174'];
+}
+
+function json(res, status, value) {
+  const body = JSON.stringify(value);
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+  res.end(body);
+}
+
+export function validateTarget(value) {
+  if (typeof value !== 'string' || value.length > 2048 || /[\x00-\x1f\x7f]/.test(value)) throw new Error('Enter a valid local HTTP target.');
+  let url;
+  try { url = new URL(value); } catch { throw new Error('Enter a valid local HTTP target.'); }
+  if (url.protocol !== 'http:' || url.username || url.password || url.hash || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new Error('Only loopback HTTP targets are enabled for live scans.');
+  }
+  return url.href;
+}
+
+// Manifest declares compatibility, not proof of backend isolation.
+export async function presetArgs(target, preset, disposable) {
+  if (preset === 'standard') {
+    if (disposable) throw new Error('Disposable authorization requires the checkout preset.');
+    return [];
+  }
+  if (!['demo-assisted', 'demo-disposable'].includes(preset)) throw new Error('Unknown scan preset.');
+  const url = new URL(validateTarget(target));
+  if (url.search || !['/', '/shop', '/orders', '/checkout'].includes(url.pathname)) throw new Error('Choose a supported Paper & Grain demo route.');
+  const mutating = preset === 'demo-disposable';
+  if (mutating && (disposable !== true || url.pathname !== '/checkout')) throw new Error('Disposable checkout requires explicit authorization and the /checkout route.');
+  if (!mutating && disposable) throw new Error('Disposable authorization requires the checkout preset.');
+  const response = await fetch(new URL('/__outoforder/manifest', url.origin), {
+    redirect: 'error', signal: AbortSignal.timeout(3000), headers: { accept: 'application/json' },
+  });
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    await response.body?.cancel();
+    throw new Error('Paper & Grain demo manifest is unavailable.');
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Missing demo manifest.');
+  let length = 0;
+  const chunks = [];
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > 4096) throw new Error('Demo manifest is too large.');
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+  const manifest = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  if (manifest?.application !== 'paper-and-grain' || manifest.version !== 1 ||
+      manifest.origin !== url.origin || !['buggy', 'fixed'].includes(manifest.mode) ||
+      typeof manifest.resetEnabled !== 'boolean') throw new Error('Target does not match the supported demo contract.');
+  if (mutating && !manifest.resetEnabled) throw new Error('Start a dedicated demo with DEMO_RESET=1 before enabling mutations.');
+  const args = ['--max-depth', '0', '--max-actions', '12', '--bindings', demoBindings];
+  if (mutating) args.push('--allow-mutations', '--disposable-backend', '--environment', 'isolated-disposable',
+    '--reset-url', new URL('/__reset', url.origin).href, '--api-probe', '/api/orders', '--idempotent', '#pay');
+  return args;
+}
+
+async function boundedFile(path, root, max, signature = false) {
+  const canonicalRoot = await realpath(root);
+  const canonical = await realpath(path);
+  if (!inside(canonical, canonicalRoot)) throw new Error('Artifact is outside this scan.');
+  const info = await stat(canonical);
+  if (!info.isFile() || info.size > max) throw new Error('Artifact is unavailable or too large.');
+  const bytes = await readFile(canonical);
+  if (signature && !bytes.subarray(0, 8).equals(pngSignature)) throw new Error('Screenshot is not a PNG.');
+  return bytes;
+}
+
+async function reportFiles(job) {
+  if (!inside(await realpath(job.directory), await realpath(job.outputRoot))) throw new Error('Run directory is outside controlled output.');
+  const names = ['detection-report.json', 'scope.json', 'explore.json'];
+  const files = [];
+  for (const name of names) {
+    const bytes = await boundedFile(join(job.directory, name), job.directory, maxJson);
+    files.push({ name, value: JSON.parse(bytes.toString('utf8')) });
+  }
+  if (!Array.isArray(files[0].value.findings)) throw new Error('Detection output is incomplete.');
+  return files;
+}
+
+export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spawn, timeoutMs = 8 * 60_000, outputRoot = runsRoot, cliPath = cli } = {}) {
+  const jobs = new Map();
+  let active;
+  let activeChild;
+  const server = createServer(async (req, res) => {
+    try {
+      const actualPort = server.address().port;
+      const hostHeader = req.headers.host;
+      const allowedHosts = new Set([`${host}:${actualPort}`, `localhost:${actualPort}`]);
+      const allowedOrigins = new Set([`http://${hostHeader}`, ...dashboardOrigins()]);
+      if (!allowedHosts.has(hostHeader) || (req.headers.origin && !allowedOrigins.has(req.headers.origin))) return json(res, 403, { error: 'Invalid host or origin.' });
+      const url = new URL(req.url, `http://${host}:${actualPort}`);
+      const path = url.pathname;
+      if (req.method === 'POST' && path === '/api/scans') {
+        if (!allowedOrigins.has(req.headers.origin) || req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 403, { error: 'Allowed-origin JSON request required.' });
+        if (active) return json(res, 409, { error: 'A scan is already running.' });
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req) { size += chunk.length; if (size > 4096) return json(res, 413, { error: 'Request is too large.' }); chunks.push(chunk); }
+        let input;
+        try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'Invalid JSON.' }); }
+        if (!input || typeof input !== 'object' || Array.isArray(input) ||
+            Object.keys(input).some(key => !['target', 'authorized', 'preset', 'disposable'].includes(key)) ||
+            (input.disposable !== undefined && typeof input.disposable !== 'boolean')) return json(res, 400, { error: 'Invalid scan configuration.' });
+        if (input.authorized !== true) return json(res, 400, { error: 'Confirm that you are authorized to scan this target.' });
+        let target;
+        try { target = validateTarget(input.target); } catch (error) { return json(res, 400, { error: error.message }); }
+        // Reserve before asynchronous manifest and filesystem I/O.
+        if (active) return json(res, 409, { error: 'A scan is already running.' });
+        const id = randomUUID();
+        active = id;
+        const preset = input.preset ?? 'standard';
+        let extraArgs;
+        try { extraArgs = await presetArgs(target, preset, input.disposable === true); }
+        catch (error) {
+          active = undefined;
+          return json(res, 400, { error: error.message || 'Invalid demo scan configuration.' });
+        }
+        const directory = join(outputRoot, `c4-${id}`);
+        const job = { id, target, preset, directory, outputRoot, state: 'queued', diagnostics: '', startedAt: new Date().toISOString() };
+        jobs.set(id, job);
+        for (const [oldId, old] of jobs) {
+          if (jobs.size <= maxRetainedJobs) break;
+          if (old.state !== 'queued' && old.state !== 'running') jobs.delete(oldId);
+        }
+        try {
+          await mkdir(directory, { recursive: true });
+          await stat(cliPath);
+          const args = [cliPath, 'scan', target, '--detect', '--out', directory, ...extraArgs];
+          const child = spawnScan(process.execPath, args, { cwd: engineRoot, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: scannerEnvironment() });
+          activeChild = child;
+          job.state = 'running';
+          const append = chunk => { job.diagnostics = (job.diagnostics + chunk.toString('utf8')).slice(-8192); };
+          child.stdout?.on('data', append);
+          child.stderr?.on('data', append);
+          const timer = setTimeout(() => { job.timedOut = true; stopChild(child); }, timeoutMs);
+          child.on('error', error => {
+            append(error.message);
+            // A spawn failure never emits a usable exit; release the slot here.
+            if (!Number.isInteger(child.pid) && job.state === 'running') {
+              clearTimeout(timer);
+              job.state = 'failed';
+              job.error = `Scanner could not start: ${error.message}`;
+              if (active === id) { active = undefined; activeChild = undefined; }
+            }
+          });
+          child.on('close', async code => {
+            clearTimeout(timer);
+            if (job.state === 'failed') return;
+            try {
+              if (code !== 0 || job.timedOut) throw new Error(job.timedOut ? 'Scan timed out.' : `Scanner exited with code ${code}.`);
+              await reportFiles(job);
+              job.state = 'completed';
+            } catch (error) {
+              job.state = 'failed';
+              job.error = error.message;
+            } finally { if (active === id) { active = undefined; activeChild = undefined; } }
+          });
+        } catch (error) { job.state = 'failed'; job.error = error.message; active = undefined; }
+        if (job.state === 'failed') return json(res, 500, { error: job.error || 'Scan could not start.' });
+        return json(res, 202, { id, state: job.state });
+      }
+      const match = /^\/api\/scans\/([^/]+)(?:\/(report|artifacts)(?:\/([^/]+))?)?$/.exec(path);
+      if (!match || !idPattern.test(match[1])) return json(res, 404, { error: 'Not found.' });
+      const job = jobs.get(match[1]);
+      if (!job) return json(res, 404, { error: 'Scan not found.' });
+      if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed.' });
+      if (!match[2]) return json(res, 200, { id: job.id, target: job.target, state: job.state, diagnostics: job.diagnostics, error: job.error });
+      if (job.state !== 'completed') return json(res, 409, { error: 'Report is not ready.' });
+      if (match[2] === 'report' && !match[3]) return json(res, 200, { id: job.id, files: await reportFiles(job) });
+      if (match[2] === 'artifacts' && match[3] && pngPattern.test(match[3])) {
+        const files = await reportFiles(job);
+        const references = new Set([...files[0].value.findings, ...(files[0].value.suspectedFindings ?? [])].flatMap(finding =>
+          [finding?.screenshots?.baseline, finding?.screenshots?.failing]));
+        const candidates = [`runs/c4-${job.id}/screenshots/${match[3]}`,
+          `${relative(engineRoot, job.directory).split(sep).join('/')}/screenshots/${match[3]}`];
+        if (!candidates.some(reference => references.has(reference))) return json(res, 404, { error: 'Screenshot is not referenced by this report.' });
+        if (!inside(await realpath(join(job.directory, 'screenshots')), await realpath(job.directory))) throw new Error('Screenshot directory is outside this scan.');
+        const bytes = await boundedFile(join(job.directory, 'screenshots', match[3]), join(job.directory, 'screenshots'), maxPng, true);
+        res.writeHead(200, { 'content-type': 'image/png', 'content-length': bytes.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+        return res.end(bytes);
+      }
+      return json(res, 404, { error: 'Not found.' });
+    } catch (error) { return json(res, 500, { error: error.message || 'Bridge error.' }); }
+  });
+  return { server, jobs, listen: () => new Promise(resolve => server.listen(port, host, resolve)), close: () => new Promise(resolve => {
+    if (activeChild) stopChild(activeChild);
+    server.closeAllConnections();
+    server.close(resolve);
+  }) };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const bridge = createBridge({ port: Number(process.env.PORT || 5175) });
+  await bridge.listen();
+  console.log('Scan bridge listening on http://127.0.0.1:5175');
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => { await bridge.close(); process.exit(0); });
+}

@@ -1,0 +1,44 @@
+{
+  "baseUrl": "http://127.0.0.1:51610",
+  "exploredAt": "2026-12-08T15:39:21.610Z",
+  "actions": [
+    {
+      "id": "act-1-paper-grain",
+      "pageUrl": "http://127.0.0.1:51610/checkout",
+      "selector": "role=link[name=\"Paper & Grain\"]",
+      "label": "Paper & Grain",
+      "kind": "link",
+      "async": false,
+      "targetUrl": "http://127.0.0.1:51610/shop"
+    },
+    {
+      "id": "act-2-checkout",
+      "pageUrl": "http://127.0.0.1:51610/checkout",
+      "selector": "role=link[name=\"Checkout\"]",
+      "label": "Checkout",
+      "kind": "link",
+      "async": false,
+      "targetUrl": "http://127.0.0.1:51610/checkout"
+    },
+    {
+      "id": "act-3-orders",
+      "pageUrl": "http://127.0.0.1:51610/checkout",
+      "selector": "role=link[name=\"Orders\"]",
+      "label": "Orders",
+      "kind": "link",
+      "async": false,
+      "targetUrl": "http://127.0.0.1:51610/orders"
+    },
+    {
+      "id": "act-4-create-demo-order",
+      "pageUrl": "http://127.0.0.1:51610/checkout",
+      "selector": "#pay",
+      "label": "Create demo order",
+      "kind": "click",
+      "async": true,
+      "overlapping": false,
+      "httpMethod": "POST",
+      "requestUrlPattern": "/api/orders"
+    }
+  ]
+}

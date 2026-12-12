@@ -1,0 +1,364 @@
+{
+  "provenance": "Sanitized selected findings from real browser scans: c5-search-actual, c1-final-buggy-96835cc1-checkout, c11-react-1796721504010-buggy-history.",
+  "findings": {
+    "search": {
+      "id": "finding-001-race-reorder",
+      "type": "race-reorder",
+      "summary": "Baseline-existing invariant violation reproduced under delivery order [1, 0] during \"Rapid re-input on #search\": Settled output rendered stale value \"re\" instead of latest input \"react\" (input-output-binding:demo-shop-search-results)",
+      "verdict": "CONFIRMED",
+      "violatedInvariants": [
+        "input-output-binding:demo-shop-search-results"
+      ],
+      "journey": {
+        "id": "journey-rapid-reinput-act-4-search",
+        "name": "Rapid re-input on #search",
+        "pageUrl": "http://127.0.0.1:61422/shop",
+        "template": "rapid-reinput",
+        "steps": [
+          {
+            "action": "goto",
+            "url": "http://127.0.0.1:61422/shop"
+          },
+          {
+            "action": "input",
+            "selector": "#search",
+            "value": "re",
+            "actionId": "act-4-search",
+            "httpMethod": "GET",
+            "label": "#search"
+          },
+          {
+            "action": "input",
+            "selector": "#search",
+            "value": "react",
+            "delayMs": 40,
+            "actionId": "act-4-search",
+            "httpMethod": "GET",
+            "label": "#search"
+          }
+        ],
+        "priority": 105
+      },
+      "failingOrder": {
+        "kind": "reorder",
+        "deliveryOrder": [
+          1,
+          0
+        ]
+      },
+      "requestTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:61422/api/search?q=re",
+          "sentAt": 107,
+          "deliveredAt": 1732,
+          "status": 200,
+          "stepIndex": 2,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:61422/api/search?q=re|step:2#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:61422/api/search?q=re",
+            "occurrence": 0,
+            "stepIndex": 2
+          }
+        },
+        {
+          "index": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:61422/api/search?q=react",
+          "sentAt": 159,
+          "deliveredAt": 382,
+          "status": 200,
+          "stepIndex": 2,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:61422/api/search?q=react|step:2#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:61422/api/search?q=react",
+            "occurrence": 0,
+            "stepIndex": 2
+          }
+        }
+      ],
+      "evidence": {
+        "diff": [
+          {
+            "field": "visibleText",
+            "baseline": "expected latest \"react\"",
+            "perturbed": "rendered stale \"re\""
+          }
+        ]
+      },
+      "reproductions": {
+        "passed": 3,
+        "total": 3
+      }
+    },
+    "checkout": {
+      "id": "finding-001-double-submit",
+      "type": "double-submit",
+      "summary": "Duplicate submission during \"Repeat click on Create demo order\" created duplicated persisted records",
+      "verdict": "CONFIRMED",
+      "violatedInvariants": [
+        "mutation-idempotency-isolated-backend"
+      ],
+      "journey": {
+        "id": "journey-repeat-click-act-4-create-demo-order",
+        "name": "Repeat click on Create demo order",
+        "pageUrl": "http://127.0.0.1:52196/checkout",
+        "template": "repeat-click",
+        "steps": [
+          {
+            "action": "goto",
+            "url": "http://127.0.0.1:52196/checkout"
+          },
+          {
+            "action": "click",
+            "selector": "#pay",
+            "actionId": "act-4-create-demo-order",
+            "httpMethod": "POST",
+            "label": "Create demo order",
+            "mutationSemantics": "idempotent"
+          }
+        ],
+        "priority": 78
+      },
+      "failingOrder": {
+        "kind": "duplicate",
+        "stepIndex": 1,
+        "delayMs": 30
+      },
+      "requestTimeline": [
+        {
+          "index": 0,
+          "method": "POST",
+          "url": "http://127.0.0.1:52196/api/orders",
+          "sentAt": 124,
+          "deliveredAt": 636,
+          "status": 201,
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "POST|http://127.0.0.1:52196/api/orders|step:1#0",
+            "method": "POST",
+            "normalizedUrl": "http://127.0.0.1:52196/api/orders",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        },
+        {
+          "index": 1,
+          "method": "POST",
+          "url": "http://127.0.0.1:52196/api/orders",
+          "sentAt": 139,
+          "deliveredAt": 656,
+          "status": 201,
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "POST|http://127.0.0.1:52196/api/orders|step:1#1",
+            "method": "POST",
+            "normalizedUrl": "http://127.0.0.1:52196/api/orders",
+            "occurrence": 1,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "evidence": {
+        "diff": [
+          {
+            "field": "visibleText",
+            "baseline": "Paper & Grain Checkout Orders Checkout Redwood Desk Tray $19.00 Orders on this page are mock records stored in memory. Create demo order Demo orders: 1",
+            "perturbed": "Paper & Grain Checkout Orders Checkout Redwood Desk Tray $19.00 Orders on this page are mock records stored in memory. Create demo order Demo orders: 2"
+          },
+          {
+            "field": "dom",
+            "baseline": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Checkout</h1><p>Redwood Desk Tray<strong>$19.00</strong></p><p>Orders on this page are mock records stored in memory.</p><button data-key=\"<MASKED>\" disabled=\"\" id=\"pay\" type=\"button\">Create demo order</button><p role=\"status\">Demo orders:<output id=\"order-count\">1</output></p><p hidden=\"\" id=\"checkout-error\" role=\"alert\">Could not create the demo order. Try again.</p></main></body></html>",
+            "perturbed": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Checkout</h1><p>Redwood Desk Tray<strong>$19.00</strong></p><p>Orders on this page are mock records stored in memory.</p><button data-key=\"<MASKED>\" disabled=\"\" id=\"pay\" type=\"button\">Create demo order</button><p role=\"status\">Demo orders:<output id=\"order-count\">2</output></p><p hidden=\"\" id=\"checkout-error\" role=\"alert\">Could not create the demo order. Try again.</p></main></body></html>"
+          },
+          {
+            "field": "api",
+            "baseline": "{\"/api/orders\":{\"orders\":[{\"id\":1,\"item\":\"Redwood Desk Tray\",\"total\":19}]}}",
+            "perturbed": "{\"/api/orders\":{\"orders\":[{\"id\":1,\"item\":\"Redwood Desk Tray\",\"total\":19},{\"id\":2,\"item\":\"Redwood Desk Tray\",\"total\":19}]}}"
+          }
+        ],
+        "dataDuplicated": true,
+        "dataLost": false,
+        "uiStuck": false,
+        "wrongPageEffect": false,
+        "consoleOnly": false,
+        "multipleRequestsObserved": true,
+        "duplicateSuspected": true,
+        "duplicateSideEffectsConfirmed": true
+      },
+      "reproductions": {
+        "passed": 3,
+        "total": 3
+      }
+    },
+    "history": {
+      "id": "finding-001-unhandled-failure",
+      "type": "unhandled-failure",
+      "summary": "Injecting 500 failure during \"Failure injection on Load orders\" left the UI stuck (visible-loading-indicator)",
+      "verdict": "CONFIRMED",
+      "violatedInvariants": [
+        "ui-recovery-on-http-failure"
+      ],
+      "journey": {
+        "id": "journey-failure-act-7-load-orders",
+        "name": "Failure injection on Load orders",
+        "pageUrl": "http://127.0.0.1:63913/orders",
+        "template": "failure",
+        "steps": [
+          {
+            "action": "goto",
+            "url": "http://127.0.0.1:63913/orders"
+          },
+          {
+            "action": "click",
+            "selector": "#load-orders",
+            "actionId": "act-7-load-orders",
+            "httpMethod": "GET",
+            "label": "Load orders"
+          }
+        ],
+        "priority": 50
+      },
+      "failingOrder": {
+        "kind": "fail",
+        "requestIndex": 0,
+        "mode": "500",
+        "requestIdentityKey": "GET|http://127.0.0.1:63913/api/orders/history|step:1#0"
+      },
+      "requestTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:63913/api/orders/history",
+          "sentAt": 139,
+          "deliveredAt": 140,
+          "status": 500,
+          "failedMode": "500",
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:63913/api/orders/history|step:1#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:63913/api/orders/history",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "evidence": {
+        "diff": [
+          {
+            "field": "visibleText",
+            "baseline": "Paper & Grain Checkout Orders Estimate Availability Delivery Order history Load orders No orders yet.",
+            "perturbed": "Paper & Grain Checkout Orders Estimate Availability Delivery Order history Load orders Loading…"
+          },
+          {
+            "field": "dom",
+            "baseline": "<html><head></head><body><div id=\"root\"><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a><a href=\"/estimate\">Estimate</a><a href=\"/availability\">Availability</a><a href=\"/delivery\">Delivery</a></nav></header><main><h1>Order history</h1><button id=\"load-orders\" type=\"button\">Load orders</button><p class=\"loading\" hidden=\"\" id=\"spinner\" role=\"status\">Loading…</p><p hidden=\"\" id=\"history-error\" role=\"alert\">Could not load orders.</p><button hidden=\"\" id=\"retry-orders\" type=\"button\">Retry</button><p id=\"history-empty\">No orders yet.</p><ul aria-live=\"polite\" id=\"order-history\"></ul></main></div></body></html>",
+            "perturbed": "<html><head></head><body><div id=\"root\"><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a><a href=\"/estimate\">Estimate</a><a href=\"/availability\">Availability</a><a href=\"/delivery\">Delivery</a></nav></header><main><h1>Order history</h1><button disabled=\"\" id=\"load-orders\" type=\"button\">Load orders</button><p class=\"loading\" id=\"spinner\" role=\"status\">Loading…</p><p hidden=\"\" id=\"history-error\" role=\"alert\">Could not load orders.</p><button hidden=\"\" id=\"retry-orders\" type=\"button\">Retry</button><p hidden=\"\" id=\"history-empty\">No orders yet.</p><ul aria-live=\"polite\" id=\"order-history\"></ul></main></div></body></html>"
+          },
+          {
+            "field": "console",
+            "baseline": "",
+            "perturbed": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+          }
+        ],
+        "dataDuplicated": false,
+        "dataLost": false,
+        "uiStuck": true,
+        "wrongPageEffect": false,
+        "consoleOnly": false
+      },
+      "reproductions": {
+        "passed": 3,
+        "total": 3
+      }
+    },
+    "unsupported": {
+      "id": "finding-002-unhandled-failure",
+      "type": "unhandled-failure",
+      "summary": "Injecting timeout failure during \"Failure injection on #search\" left the UI stuck (visible-loading-indicator)",
+      "verdict": "CONFIRMED",
+      "violatedInvariants": [
+        "ui-recovery-on-http-failure"
+      ],
+      "journey": {
+        "id": "journey-failure-act-4-search",
+        "name": "Failure injection on #search",
+        "pageUrl": "http://127.0.0.1:61422/shop",
+        "template": "failure",
+        "steps": [
+          {
+            "action": "goto",
+            "url": "http://127.0.0.1:61422/shop"
+          },
+          {
+            "action": "input",
+            "selector": "#search",
+            "value": "react",
+            "actionId": "act-4-search",
+            "httpMethod": "GET",
+            "label": "#search"
+          }
+        ],
+        "priority": 60
+      },
+      "failingOrder": {
+        "kind": "fail",
+        "requestIndex": 0,
+        "mode": "timeout",
+        "requestIdentityKey": "GET|http://127.0.0.1:61422/api/search?q=react|step:1#0"
+      },
+      "requestTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:61422/api/search?q=react",
+          "sentAt": 116,
+          "deliveredAt": 3448,
+          "status": 0,
+          "failedMode": "timeout",
+          "stepIndex": 1,
+          "completed": false,
+          "identity": {
+            "key": "GET|http://127.0.0.1:61422/api/search?q=react|step:1#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:61422/api/search?q=react",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "evidence": {
+        "diff": [
+          {
+            "field": "visibleText",
+            "baseline": "Paper & Grain Checkout Orders Shop desk essentials Search products Results for “react” React Notebook $12",
+            "perturbed": "Paper & Grain Checkout Orders Shop desk essentials Search products All products Redwood Desk Tray $19 Reed Pen Cup $14 React Notebook $12"
+          },
+          {
+            "field": "dom",
+            "baseline": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Shop desk essentials</h1><label for=\"search\">Search products</label><input aria-controls=\"results\" autocomplete=\"off\" id=\"search\" type=\"search\"></input><section aria-busy=\"false\" aria-live=\"polite\" id=\"results\"><p data-query=\"react\" id=\"rendered-query\">Results for “react”</p><ul id=\"products\"><li>React Notebook<span>$12</span></li></ul></section></main></body></html>",
+            "perturbed": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Shop desk essentials</h1><label for=\"search\">Search products</label><input aria-controls=\"results\" autocomplete=\"off\" id=\"search\" type=\"search\"></input><section aria-busy=\"true\" aria-live=\"polite\" id=\"results\"><p data-query=\"\" id=\"rendered-query\">All products</p><ul id=\"products\"><li>Redwood Desk Tray<span>$19</span></li><li>Reed Pen Cup<span>$14</span></li><li>React Notebook<span>$12</span></li></ul></section></main></body></html>"
+          }
+        ],
+        "dataDuplicated": false,
+        "dataLost": false,
+        "uiStuck": true,
+        "wrongPageEffect": false,
+        "consoleOnly": false
+      },
+      "reproductions": {
+        "passed": 3,
+        "total": 3
+      }
+    }
+  }
+}

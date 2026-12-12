@@ -1,0 +1,161 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { Command } from 'commander';
+import { close, launch } from './browser.js';
+import { runDetectionEngine } from '../detect/engine.js';
+import { loadBindingsFile } from '../detect/bindingsConfig.js';
+import type { BackendEnvironment, InputOutputBinding } from '../contracts.js';
+import { explore } from './explorer.js';
+import { createRunner } from './runner.js';
+import { createLimiter, initToken, isInScope, isLocalHost, loadToken, verifyTarget, writeAuditLog } from './scope.js';
+
+const program = new Command();
+program.name('outoforder').description('OutOfOrder async reliability scanner');
+
+program
+  .command('init')
+  .description('create the scan token (.outoforder/token) and print how to publish it')
+  .action(async () => {
+    const { token, path, created } = await initToken();
+    console.log(`${created ? 'Created' : 'Existing'} token file: ${path}`);
+    console.log('To scan a non-local target, publish the token on it in ONE of these ways:');
+    console.log(`  1. Serve /.well-known/outoforder.txt containing: ${token}`);
+    console.log(`  2. Add <meta name="outoforder-verify" content="${token}"> to the start page`);
+  });
+
+program
+  .command('scan')
+  .argument('<url>', 'application URL to scan')
+  .option('--max-depth <n>', 'maximum crawl depth', '3')
+  .option('--max-actions <n>', 'maximum actions to try', '50')
+  .option('--out <dir>', 'output directory', 'runs')
+  .option('--headed', 'show the browser window', false)
+  .option('--detect', 'after exploring, run Member 2 detection through the real browser', false)
+  .option('--stretch', 'include hung-request and navigate-away detectors', false)
+  .option('--api-probe <path>', 'GET path recorded as apiState (repeatable)', (v: string, prev: string[]) => [...prev, v], [] as string[])
+  .option('--seed-url <url>', 'extra in-scope page to crawl (repeatable)', (v: string, prev: string[]) => [...prev, v], [] as string[])
+  .option('--reset-url <url>', 'same-origin POST endpoint that resets a disposable backend before mutating runs')
+  .option('--storage-state <file>', 'Playwright storageState JSON (logged-in session) used for crawl and runs')
+  .option('--environment <env>', 'declare the target backend: mock-synthetic | isolated-disposable | shared | production | unknown (mutation tests need one of the first two)', 'unknown')
+  .option('--disposable-backend', 'explicitly declare that the target backend is disposable/isolated (required in addition to --allow-mutations)', false)
+  .option('--allow-mutations', 'allow state-changing requests during crawl and detection (needs --disposable-backend, --environment isolated-disposable|mock-synthetic, and a same-origin --reset-url)', false)
+  .option('--idempotent <labelOrSelector>', 'mark an action whose repeat must NOT create a second record, e.g. a checkout button (repeatable). Needed to CONFIRM double-submit.', (v: string, prev: string[]) => [...prev, v], [] as string[])
+  .option('--bindings <file>', 'JSON file declaring explicit input/output semantic bindings for confirmation')
+  .option('--allow-destructive', 'allow clicking logout/delete-style controls', false)
+  .action(async (url: string, opts: { out: string; headed: boolean; allowDestructive: boolean; maxDepth: string; maxActions: string; detect: boolean; stretch: boolean; apiProbe: string[]; seedUrl: string[]; resetUrl?: string; storageState?: string; environment: BackendEnvironment; disposableBackend: boolean; allowMutations: boolean; idempotent: string[]; bindings?: string }) => {
+    const verdict = await verifyTarget(url, await loadToken());
+    if (!verdict.allowed || !verdict.method || !verdict.origin) {
+      console.error(verdict.reason);
+      process.exitCode = 1;
+      return;
+    }
+    if (opts.resetUrl !== undefined && !isInScope(opts.resetUrl, verdict.origin)) {
+      console.error(`Refusing scan: --reset-url "${opts.resetUrl}" is outside verified origin ${verdict.origin}`);
+      process.exitCode = 1;
+      return;
+    }
+    for (const [flag, value] of [['--max-depth', opts.maxDepth], ['--max-actions', opts.maxActions]] as const) {
+      const parsed = Number(value);
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        console.error(`Invalid ${flag} "${value}": expected a non-negative integer.`);
+        process.exitCode = 1;
+        return;
+      }
+    }
+    // mock-synthetic skips the reset requirement, so it is only trustworthy for local targets.
+    if (opts.allowMutations && opts.environment === 'mock-synthetic' && !isLocalHost(new URL(verdict.origin).hostname)) {
+      console.error('Refusing --allow-mutations: --environment mock-synthetic is limited to local hosts. Use isolated-disposable with a same-origin --reset-url.');
+      process.exitCode = 1;
+      return;
+    }
+    const isIsolatedEnv =
+      opts.environment === 'isolated-disposable' || opts.environment === 'mock-synthetic';
+    const hasVerifiedIsolationConfig =
+      opts.disposableBackend &&
+      isIsolatedEnv &&
+      (opts.environment === 'mock-synthetic' || opts.resetUrl !== undefined);
+
+    if (opts.allowMutations && !hasVerifiedIsolationConfig) {
+      console.error(
+        'Refusing --allow-mutations: requires --disposable-backend, --environment isolated-disposable|mock-synthetic, and a same-origin --reset-url (for isolated-disposable).',
+      );
+      process.exitCode = 1;
+      return;
+    }
+
+    let inputOutputBindings: InputOutputBinding[] = [];
+    if (opts.bindings !== undefined) {
+      try {
+        inputOutputBindings = await loadBindingsFile(resolve(process.cwd(), opts.bindings));
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        process.exitCode = 1;
+        return;
+      }
+    }
+
+    const outDir = resolve(process.cwd(), opts.out);
+    await mkdir(outDir, { recursive: true });
+    const limiter = createLimiter();
+    await writeAuditLog(resolve(outDir, 'scope.json'), {
+      target: url,
+      origin: verdict.origin,
+      method: verdict.method,
+      reason: verdict.reason,
+      verifiedAt: new Date().toISOString(),
+      limits: { ...limiter.limits, allowDestructive: opts.allowDestructive },
+    });
+    console.log(`Scope verified (${verdict.method}): ${verdict.origin}`);
+    const browser = await launch({ headed: opts.headed });
+    try {
+      const result = await explore(browser, url, {
+        maxDepth: Number(opts.maxDepth),
+        maxActions: Number(opts.maxActions),
+        // Discovery is strictly read-only even when --allow-mutations is enabled for detection.
+        allowMutations: false,
+        allowDestructive: opts.allowDestructive,
+        seedUrls: opts.seedUrl,
+        ...(opts.storageState !== undefined ? { storageState: opts.storageState } : {}),
+        log: (m) => {
+          console.log(`  ${m}`);
+        },
+      });
+      const file = resolve(outDir, 'explore.json');
+      await writeFile(file, JSON.stringify(result, null, 2) + '\n', 'utf8');
+      const asyncCount = result.actions.filter((a) => a.async).length;
+      console.log(`Explored ${result.actions.length} actions (${asyncCount} async) -> ${file}`);
+
+      if (opts.detect) {
+        const runner = createRunner({
+          browser,
+          origin: verdict.origin,
+          outDir,
+          limiter,
+          allowMutations: opts.allowMutations,
+          requireResetForMutations: opts.environment !== 'mock-synthetic',
+          ...(opts.storageState !== undefined ? { storageState: opts.storageState } : {}),
+          ...(opts.allowMutations && opts.resetUrl !== undefined ? { resetUrl: opts.resetUrl } : { resetUrl: null }),
+          ...(opts.apiProbe.length > 0 ? { apiProbes: opts.apiProbe } : {}),
+        });
+        const annotated = { ...result, actions: result.actions.map((a) => (opts.idempotent.includes(a.label) || opts.idempotent.includes(a.selector) ? { ...a, mutationSemantics: 'idempotent' as const } : a)) };
+        const report = await runDetectionEngine(annotated, runner, {
+          includeStretch: opts.stretch,
+          outputPath: resolve(outDir, 'findings.json'),
+          executorSupportsCancellation: true,
+          ...(inputOutputBindings.length > 0 ? { inputOutputBindings } : {}),
+          safetyPolicy: {
+            allowMutations: opts.allowMutations,
+            environment: opts.environment,
+            isolationVerified: hasVerifiedIsolationConfig,
+            allowedOrigins: [verdict.origin],
+          },
+        });
+        await writeFile(resolve(outDir, 'detection-report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8');
+        console.log(JSON.stringify({ stats: report.stats, findings: report.findings.map((f) => ({ id: f.id, type: f.type, verdict: f.verdict, reproductions: f.reproductions, summary: f.summary })) }, null, 2));
+      }
+    } finally {
+      await close(browser);
+    }
+  });
+
+await program.parseAsync(process.argv);

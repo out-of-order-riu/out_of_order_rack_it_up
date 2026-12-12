@@ -1,0 +1,58 @@
+{
+  "baseUrl": "http://localhost:3000",
+  "exploredAt": "2026-12-07T00:00:00.000Z",
+  "actions": [
+    {
+      "id": "act-search-input",
+      "pageUrl": "http://localhost:3000/shop",
+      "selector": "#search",
+      "label": "Search products",
+      "kind": "input",
+      "async": true,
+      "overlapping": true,
+      "httpMethod": "GET",
+      "requestUrlPattern": "/api/search",
+      "sampleValues": ["re", "react"]
+    },
+    {
+      "id": "act-theme-toggle",
+      "pageUrl": "http://localhost:3000/shop",
+      "selector": "#theme-toggle",
+      "label": "Toggle dark mode",
+      "kind": "click",
+      "async": false
+    },
+    {
+      "id": "act-pay-submit",
+      "pageUrl": "http://localhost:3000/checkout",
+      "selector": "#pay-btn",
+      "label": "Pay now",
+      "kind": "submit",
+      "async": true,
+      "overlapping": true,
+      "httpMethod": "POST",
+      "mutationSemantics": "idempotent",
+      "requestUrlPattern": "/api/checkout"
+    },
+    {
+      "id": "act-load-orders",
+      "pageUrl": "http://localhost:3000/orders",
+      "selector": "#load-orders",
+      "label": "Load orders",
+      "kind": "click",
+      "async": true,
+      "overlapping": false,
+      "httpMethod": "GET",
+      "requestUrlPattern": "/api/orders"
+    },
+    {
+      "id": "act-nav-home",
+      "pageUrl": "http://localhost:3000/orders",
+      "selector": "a[href='/home']",
+      "label": "Home",
+      "kind": "link",
+      "async": false,
+      "targetUrl": "http://localhost:3000/home"
+    }
+  ]
+}

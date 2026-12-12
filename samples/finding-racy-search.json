@@ -1,0 +1,113 @@
+{
+  "id": "finding-racy-search-001",
+  "type": "race-reorder",
+  "severity": "High",
+  "evidence": {
+    "dataLost": false,
+    "dataDuplicated": false,
+    "uiStuck": false,
+    "wrongPageEffect": false,
+    "consoleOnly": false,
+    "diff": [
+      {
+        "field": "visibleText",
+        "baseline": "Showing 2 results for \"react\": React Handbook, React Router Guide",
+        "perturbed": "Showing 4 results for \"re\": Red Mug, Retro Keyboard, React Handbook, React Router Guide"
+      },
+      {
+        "field": "dom",
+        "baseline": "<ul id=\"search-results\" data-query=\"react\"><li>React Handbook</li><li>React Router Guide</li></ul>",
+        "perturbed": "<ul id=\"search-results\" data-query=\"re\"><li>Red Mug</li><li>Retro Keyboard</li><li>React Handbook</li><li>React Router Guide</li></ul>"
+      }
+    ]
+  },
+  "journey": {
+    "id": "journey-rapid-reinput-search",
+    "name": "Rapid re-input on Search products",
+    "pageUrl": "http://localhost:3000/shop",
+    "template": "rapid-reinput",
+    "priority": 100,
+    "steps": [
+      {
+        "action": "goto",
+        "url": "http://localhost:3000/shop"
+      },
+      {
+        "action": "input",
+        "selector": "#search",
+        "value": "re",
+        "actionId": "act-search-input",
+        "httpMethod": "GET",
+        "label": "Search products"
+      },
+      {
+        "action": "input",
+        "selector": "#search",
+        "value": "react",
+        "delayMs": 40,
+        "actionId": "act-search-input",
+        "httpMethod": "GET",
+        "label": "Search products"
+      }
+    ]
+  },
+  "failingOrder": {
+    "kind": "reorder",
+    "deliveryOrder": [1, 0],
+    "swaps": [[0, 1]]
+  },
+  "requestTimeline": [
+    {
+      "index": 0,
+      "method": "GET",
+      "url": "http://localhost:3000/api/search?q=re",
+      "sentAt": 120,
+      "deliveredAt": 460,
+      "status": 200,
+      "stepIndex": 1,
+      "completed": true
+    },
+    {
+      "index": 1,
+      "method": "GET",
+      "url": "http://localhost:3000/api/search?q=react",
+      "sentAt": 160,
+      "deliveredAt": 310,
+      "status": 200,
+      "stepIndex": 2,
+      "completed": true
+    }
+  ],
+  "baselineTimeline": [
+    {
+      "index": 0,
+      "method": "GET",
+      "url": "http://localhost:3000/api/search?q=re",
+      "sentAt": 120,
+      "deliveredAt": 240,
+      "status": 200,
+      "stepIndex": 1,
+      "completed": true
+    },
+    {
+      "index": 1,
+      "method": "GET",
+      "url": "http://localhost:3000/api/search?q=react",
+      "sentAt": 160,
+      "deliveredAt": 310,
+      "status": 200,
+      "stepIndex": 2,
+      "completed": true
+    }
+  ],
+  "screenshots": {
+    "baseline": "runs/screenshots/journey-rapid-reinput-search-baseline.png",
+    "failing": "runs/screenshots/journey-rapid-reinput-search-reorder-1-0.png"
+  },
+  "consoleErrors": [],
+  "reproductions": {
+    "passed": 3,
+    "total": 3
+  },
+  "summary": "Result for 're' arrived after 'react' and overwrote search results"
+}
