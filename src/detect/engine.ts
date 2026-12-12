@@ -61,7 +61,7 @@ import {
 
 export interface EngineOptions {
   /** Single verified, read-only final-step failure check. */
-  guidedFailure?: { journey: Journey; path: string };
+  guidedFailure?: { journey: Journey; path: string; reorder?:boolean };
   baselineCount?: number;
   confirmRuns?: number;
   maxJourneysPerPage?: number;
@@ -1040,7 +1040,7 @@ export async function runDetectionEngine(
 
   const guided = options.guidedFailure;
   if (guided && (!/^http:\/\/127\.0\.0\.1:/.test(explore.baseUrl) ||
-    guided.journey.pageUrl !== explore.baseUrl || guided.journey.template !== 'failure' ||
+    guided.journey.pageUrl !== explore.baseUrl || guided.journey.template !== (guided.reorder ? 'rapid-reinput' : 'failure') ||
     safetyPolicy.allowMutations || guided.journey.steps.length > 8 ||
     guided.journey.steps.some(step=>step.httpMethod !== 'GET' || !['click','input'].includes(step.action)))) {
     throw new Error('Invalid guided evaluation');
@@ -1513,7 +1513,20 @@ export async function runDetectionEngine(
     const baselineIdentities = assignRequestIdentities(baselineRef.requestTimeline);
     if (targetOnly) {
       const key = baselineIdentities.find((_, i)=>baselineRef.requestTimeline[i] === target)?.key;
-      if (target && key && maxFaultExperiments > 0) {
+      if (guided?.reorder) {
+        const order = [...graph.referenceDeliveryOrder];
+        const prior = baselineRef.requestTimeline.at(-2);
+        if (target && prior && maxReorderExperiments>0 && order.at(-1)===target.index &&
+            order.at(-2)===prior.index && prior.stepIndex===journey.steps.length-2 &&
+            prior.method==='GET' && new URL(prior.url).pathname===guided.path) {
+          order.splice(-2,2,target.index,prior.index);
+          if (isValidSchedule(order,graph)) {
+            staticPerturbations.push({kind:'reorder',deliveryOrder:order,
+              deliveryIdentities:order.map(i=>baselineIdentities[i]?.key ?? '')});
+          }
+        }
+        if (!staticPerturbations.length) journeyCoverage.ineligiblePerturbations++;
+      } else if (target && key && maxFaultExperiments > 0) {
         staticPerturbations.push({ kind:'fail', mode:'abort', requestIndex:target.index, requestIdentityKey:key });
       } else journeyCoverage.ineligiblePerturbations++;
     }

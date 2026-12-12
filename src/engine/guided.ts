@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { assignRequestIdentities } from '../detect/requestIdentity.js';
 import type { Journey, JourneyStep, RunResult } from '../contracts.js';
 import { isDestructive } from './scope.js';
 
@@ -78,4 +80,40 @@ export function guidedEvidence(run: Pick<RunResult,'execution'|'screenshotPath'|
     blockedMutation:!!meta?.diagnostics?.blockedUnauthorizedMutation, replay: meta?.replayCompleted === true, step: meta?.diagnostics?.step,
     status: meta?.status, requestStatus:event?.status, requestStep:event?.stepIndex,
     changed:meta?.diagnostics?.changed === true, screenshot: run.screenshotPath, requestCount:events.length};
+}
+
+/** Only explicitly paired inputs may use the latest-query binding. */
+export function queryPair(plan: ReturnType<typeof parseGuided>, parameter: string, epoch?:number) {
+  const steps = plan.journey.steps;
+  const first = steps.at(-2)?.value;
+  const last = steps.at(-1)?.value;
+  check(plan.outcome.previousText && first && last && /^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(parameter),
+    'Latest-query requires a query parameter and paired input/output declarations');
+  return {parameter,epoch,firstStep:steps.length-2,path:plan.outcome.path,values:[first,last] as [string,string]};
+}
+
+export function pairEvidence(run: RunResult, pair:ReturnType<typeof queryPair>) {
+  const events = run.requestTimeline.filter(e=>e.stepIndex!==undefined && e.stepIndex>=pair.firstStep);
+  const [first,last] = events;
+  const diagnostics = run.execution?.diagnostics;
+  const matched = events.length===2 && events.every((e,i)=>{
+    const url = new URL(e.url);
+    const values = url.searchParams.getAll(pair.parameter);
+    return e.method==='GET' && e.stepIndex===pair.firstStep+i && url.pathname===pair.path &&
+      values.length===1 && values[0]===pair.values[i] && e.completed && e.status===200;
+  });
+  const overlap = !!first && !!last && first.sentAt<=last.sentAt &&
+    last.sentAt<first.deliveredAt && last.sentAt<last.deliveredAt;
+  const order = first && last && first.deliveredAt!==last.deliveredAt ?
+    first.deliveredAt<last.deliveredAt?'forward':'reverse':'unknown';
+  const rendered = diagnostics?.latestInput!==true ? 'unknown' :
+    diagnostics.changed===true?'latest':diagnostics.previousVisible===true?'earlier':'unknown';
+  const valid = matched && overlap && rendered!=='unknown' &&
+    (run.perturbation.kind==='none' ? order==='forward' && rendered==='latest' : order==='reverse' && diagnostics?.latestBeforeEarlier===true);
+  const identities = assignRequestIdentities(run.requestTimeline).map(id=>
+    createHash('sha256').update(id.key).digest('hex').slice(0,20));
+  return {valid,matched,overlap,order,rendered,identities,
+    intermediate:typeof diagnostics?.intermediate==='string'?diagnostics.intermediate:undefined,
+    latestBeforeEarlier:diagnostics?.latestBeforeEarlier===true,
+    events:events.map(({stepIndex,sentAt,deliveredAt,status,index})=>({index,stepIndex,sentAt,deliveredAt,status}))};
 }

@@ -30,6 +30,7 @@ import {
 } from './scope.js';
 
 export interface RunnerOptions {
+  queryPair?: { parameter:string; epoch?:number; firstStep:number; path:string; values:[string,string] };
   guidedOutcome?: { path:string; previousText?:string; selector: string; text: string };
   browser: Browser;
   /** Verified origin. Out-of-scope requests are blocked before reaching external origins. */
@@ -178,6 +179,7 @@ function isMutatingJourneyOrPerturbation(journey: Journey, perturbation: Perturb
 
 export function createRunner(options: RunnerOptions): JourneyExecutor {
   const origin = new URL(options.origin).origin;
+  const pair = options.queryPair;
   const sharedLimiter = options.limiter ?? createLimiter();
   const allowMutations = options.allowMutations ?? false;
   const requireResetForMutations = options.requireResetForMutations ?? allowMutations;
@@ -440,6 +442,13 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
           }
         };
         const status = response.status();
+        // Apply identical network latency to both real GETs in the forward control.
+        // Dispatch times and delivery times remain measured by the host.
+        if (pair && p.kind === 'none' && step >= pair.firstStep &&
+            method === 'GET' && new URL(url).pathname === pair.path) {
+          await sleepAbortable(1250,st);
+          if (st.isAborted()) return;
+        }
 
         if (p.kind === 'navigate-away' && matchesTarget(p.requestIndex, p.requestIdentityKey)) {
           st.inflight -= 1;
@@ -487,7 +496,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
   }
 
   /** Releases held responses in exact `order`, waiting for each to arrive. Returns missing indices. */
-  async function pump(st: RunState, order: number[], signal?: AbortSignal): Promise<number[]> {
+  async function pump(st: RunState, order: number[], signal?: AbortSignal, beforeLast?: () => Promise<void>): Promise<number[]> {
     for (let i = 0; i < order.length; i += 1) {
       const target = order[i] as number;
       for (;;) {
@@ -495,6 +504,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
         if (h) {
           st.held.delete(target);
           await h.respond();
+          if (beforeLast && i === order.length - 2) await beforeLast();
           break;
         }
         const quietSince = Math.max(st.stepsDoneAt ?? Number.POSITIVE_INFINITY, st.lastArrivalAt);
@@ -875,9 +885,28 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
         await installRoutes(context, st, perturbation, notes);
 
         const order = perturbation.kind === 'reorder' ? perturbation.deliveryOrder : [];
+        const captureLatest = async () => {
+          const outcome = options.guidedOutcome;
+          if (!pair || !outcome) return;
+          const item = pg.locator(outcome.selector);
+          const until = Date.now()+1400;
+          while (!st.isAborted() && Date.now()<until) {
+            if (await item.count()===1 && await item.isVisible() &&
+                (await item.innerText({timeout:500})).trim()===outcome.text) {
+              notes.latestBeforeEarlier = true;
+              const path = screenshotPath.replace(/\.png$/, '-intermediate.png');
+              await pg.screenshot({path,timeout:1000});
+              notes.intermediate = relative(process.cwd(),path).split(sep).join('/');
+              break;
+            }
+            await sleepAbortable(40,st,ctx?.signal);
+          }
+        };
         const pumpDone =
           perturbation.kind === 'reorder'
-            ? pump(st, order, ctx?.signal)
+            ? pump(st, order, ctx?.signal, pair ? async () => {
+                await captureLatest().catch(()=>{notes.latestBeforeEarlier=false;});
+              } : undefined)
             : Promise.resolve<number[]>([]);
 
         const body = async (): Promise<void> => {
@@ -891,6 +920,9 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
           };
           if (steps[0]?.action !== 'goto') {
             await pg.goto(journey.pageUrl, { waitUntil: 'load', timeout: 10_000 });
+          }
+          if (pair) {
+            await pg.waitForLoadState('networkidle',{timeout:3500});
           }
           for (let i = 0; i < steps.length; i += 1) {
             if (st.aborted || ctx?.signal?.aborted) break;
@@ -913,7 +945,33 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               if (isDestructive(info.label) || !(step.action === 'click' ? info.button || info.field : info.field && info.writable)) {
                 throw new Error('Unsupported or unsafe guided control');
               }
-              if (i === steps.length - 1 && outcome.previousText) {
+              if (pair && i < pair.firstStep && step.action === 'input') {
+                if (pair.epoch !== undefined) await pg.clock.setFixedTime(pair.epoch-1000*(pair.firstStep-i));
+              }
+              if (pair && i === pair.firstStep) {
+                const setup = steps[i-1];
+                if (setup?.action === 'input' && setup.selector === step.selector) {
+                  const until = Date.now()+3000;
+                  const ready = () => st.timeline.some(e=>e.stepIndex===i-1 && e.completed && e.status===200 &&
+                    new URL(e.url).pathname===pair.path && new URL(e.url).searchParams.get(pair.parameter)===setup.value);
+                  while (!ready() && !st.isAborted() && Date.now()<until) await sleepAbortable(50,st,ctx?.signal);
+                  if (!ready()) throw new Error('Setup result not received');
+                }
+                await pg.waitForLoadState('networkidle',{timeout:3500});
+                if (pair.epoch !== undefined) await pg.clock.setFixedTime(pair.epoch);
+              }
+              if (pair && i === steps.length - 1) {
+                const until = Date.now()+3000;
+                while (!st.isAborted() && Date.now()<until && !st.timeline.some(e=>
+                    e.stepIndex===pair.firstStep && e.method==='GET' && new URL(e.url).pathname===pair.path &&
+                    new URL(e.url).searchParams.get(pair.parameter)===pair.values[0])) {
+                  await sleepAbortable(15,st,ctx?.signal);
+                }
+                const first = st.timeline.filter(e=>e.stepIndex===pair.firstStep && new URL(e.url).pathname===pair.path);
+                if (first.length!==1 || first[0]?.completed) throw new Error('First query absent or already delivered');
+                if (pair.epoch !== undefined) await pg.clock.setFixedTime(pair.epoch+1000);
+              }
+              if (!pair && i === steps.length - 1 && outcome.previousText) {
                 const until = Date.now()+3500;
                 while (!st.isAborted() && Date.now()<until && !await matchesOutcome(outcome.previousText)) {
                   await sleepAbortable(80,st,ctx?.signal);
@@ -1029,6 +1087,12 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               while (!st.isAborted() && Date.now() < until && !await matchesOutcome()) {
                 await sleepAbortable(100, st, ctx?.signal);
               }
+            }
+            if (pair) {
+              await sleepAbortable(650,st,ctx?.signal);
+              const input = pg.locator(steps.at(-1)?.selector ?? '');
+              notes.latestInput = await input.inputValue({timeout:1000}) === pair.values[1];
+              notes.previousVisible = await matchesOutcome(outcome.previousText);
             }
             notes.changed = await matchesOutcome();
           }

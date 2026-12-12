@@ -2,7 +2,7 @@ import { open, mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { close, launch } from './browser.js';
-import { parseGuided, guidedEvidence } from './guided.js';
+import { parseGuided, guidedEvidence, pairEvidence, queryPair } from './guided.js';
 import { evaluateSafetyPolicy, runDetectionEngine } from '../detect/engine.js';
 import { loadBindingsFile } from '../detect/bindingsConfig.js';
 import type { BackendEnvironment, InputOutputBinding } from '../contracts.js';
@@ -179,9 +179,11 @@ program.command('guided <url>')
   .description('Check a read-only loopback workflow and optionally evaluate failure recovery')
   .option('--evaluate', 'evaluate a final-step GET abort through the detector', false)
   .option('--storage-state <file>', 'existing synthetic fixture Playwright session')
+  .option('--latest-query <parameter>', 'compare forward and reversed overlapping search GETs')
+  .option('--repeatable-date', 'use reproducible browser Date values for paired inputs', false)
   .requiredOption('--workflow <file>', 'local JSON fixture plan')
   .requiredOption('--authorized-local-qa', 'confirm permission for this disposable loopback fixture')
-  .action(async (url: string, opts: {workflow:string; evaluate:boolean; storageState?:string}) => {
+  .action(async (url: string, opts: {latestQuery?:string;repeatableDate:boolean;workflow:string; evaluate:boolean; storageState?:string}) => {
     const file = await open(opts.workflow, 'r');
     let raw: string;
     try {
@@ -190,6 +192,14 @@ program.command('guided <url>')
       raw = await file.readFile('utf8');
     } finally { await file.close(); }
     const plan = parseGuided(url, raw);
+    if ((opts.repeatableDate && !opts.latestQuery) || (opts.latestQuery && !opts.evaluate)) {
+      throw new Error('Latest-query testing requires --evaluate and a paired declaration');
+    }
+    const pair = opts.latestQuery ? queryPair(plan,opts.latestQuery,opts.repeatableDate?Date.now():undefined) : undefined;
+    if (pair) {
+      plan.journey.name='Developer-declared latest search result';
+      plan.journey.template='rapid-reinput';
+    }
     const scope = await verifyTarget(url, undefined);
     if (!scope.allowed || !scope.origin || scope.method !== 'localhost' ||
       !evaluateSafetyPolicy(plan.journey, {kind:'none'}, {
@@ -206,12 +216,21 @@ program.command('guided <url>')
     const browser = await launch();
     try {
       const runner = createRunner({browser,origin:scope.origin,outDir,limiter,
-        storageState:opts.storageState, allowMutations:false, resetUrl:null, guidedOutcome:plan.outcome, crashRetries:0});
+        queryPair:pair, storageState:opts.storageState, allowMutations:false, resetUrl:null, guidedOutcome:plan.outcome, crashRetries:0});
       const checks: ReturnType<typeof guidedEvidence>[] = [];
+      const observations: ReturnType<typeof pairEvidence>[] = [];
       const trials: {status?:string; applied:boolean; screenshot:string}[] = [];
       const report = opts.evaluate ? await runDetectionEngine({baseUrl:url,exploredAt:new Date().toISOString(),actions:[]},
         async (journey,p,context) => {
           const run = await runner(journey,p,context);
+          if (pair) {
+            const observed = pairEvidence(run,pair);
+            observations.push(observed);
+            if (!observed.valid && run.execution?.status==='ok') {
+              run.execution.status='replay-failed';
+              run.execution.failureReason='Missing paired GETs, overlap, expected delivery order or bound output';
+            }
+          }
           if (p.kind === 'none') {
             const evidence = guidedEvidence(run,plan);
             checks.push(evidence);
@@ -225,7 +244,15 @@ program.command('guided <url>')
           }
           return run;
         }, {
-          guidedFailure:{journey:plan.journey,path:plan.outcome.path},
+          guidedFailure:{journey:plan.journey,path:plan.outcome.path,reorder:!!pair},
+          inputOutputBindings:pair ? [{
+            id:'declared-latest-query',description:'Latest visible result must match the latest input',
+            extractRenderedValue:run=>{
+              const observation = pairEvidence(run,pair);
+              if (!observation.valid) return undefined;
+              return pair.values[observation.rendered==='latest'?1:0];
+            },
+          }] : [],
           executorSupportsCancellation:true, safetyPolicy:{allowMutations:false,allowedOrigins:[scope.origin]},
           budget:{executionTimeoutMs:15000,maxTotalExperiments:16},
         }) : undefined;
@@ -238,7 +265,10 @@ program.command('guided <url>')
       const observed = checks.filter(c=>c.reason === 'observed').length;
       const detail = report?.coverage?.journeys[0];
       const reliability = report ? {
-        mode:'abort', trials, ineligible:detail?.ineligiblePerturbations ?? 0, comparisons:detail?.completedComparisons ?? 0,
+        mode:pair?'reorder':'abort',
+        ...(pair ? {observations, clientEpoch:pair.epoch, parameter:pair.parameter,
+          expected:plan.outcome.text, previous:plan.outcome.previousText, inputs:pair.values} : {}),
+        trials, ineligible:detail?.ineligiblePerturbations ?? 0, comparisons:detail?.completedComparisons ?? 0,
         status:detail?.disposition === 'evaluated' && detail.completedComparisons > 0 ? 'evaluated':'inconclusive',
       } : undefined;
       const workflow = {source:'developer-supplied',reliability, discovered:0, attempted:checks.length,
