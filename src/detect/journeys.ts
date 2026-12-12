@@ -115,7 +115,11 @@ export function generateJourneys(
   const allJourneys: Journey[] = [];
 
   for (const [pageUrl, pageActions] of byPage.entries()) {
-    const asyncActions = pageActions.filter((a) => a.async);
+    const asyncActions = pageActions.filter((a) => a.async && !a.prefix?.length);
+    for (const action of pageActions.filter(a=>a.prefix?.length && a.async && a.httpMethod==='GET').slice(0,maxPerPage)) {
+      allJourneys.push({id:'dependent-'+slugify(action.id), name:'Dependent interaction '+action.label,
+        pageUrl, template:'failure', priority:55, steps:[{action:'goto',url:pageUrl}, ...(action.prefix ?? []),actionToStep(action)]});
+    }
     if (asyncActions.length === 0) {
       continue;
     }

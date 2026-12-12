@@ -155,6 +155,7 @@ export interface BrowserErrorEvent {
 }
 
 export interface ExploredAction {
+  prefix?: JourneyStep[];
   /** Discovery required activation before text entry. */
   activateInput?: boolean;
   id: string;

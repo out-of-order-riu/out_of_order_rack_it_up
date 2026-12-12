@@ -1,6 +1,7 @@
 import type { Browser, BrowserContext, Page } from 'playwright';
 import type {
   ActionKind,
+  JourneyStep,
   ExploredAction,
   ExploreResult,
   HttpMethod,
@@ -9,6 +10,7 @@ import { installWebSocketGuard, newContext } from './browser.js';
 import { isDestructive, isInScope, isReadOnlyMethod } from './scope.js';
 
 export interface ExploreOptions {
+  dependent?: boolean;
   maxDepth?: number;
   maxActions?: number;
   maxTimeMs?: number;
@@ -23,6 +25,8 @@ export interface ExploreOptions {
 }
 
 interface Candidate {
+  readOnly: boolean;
+  prefix?: JourneyStep[];
   tag: string;
   type: string;
   text: string;
@@ -76,7 +80,7 @@ const COLLECT_SCRIPT = `(() => {
     else if (role && text && rows.filter((o) => o.role === role && o.text === text).length === 1) selector = 'role=' + role + '[name="' + text.replace(/"/g, '\\\\"') + '"]';
     else selector = cssPath(el);
     return {
-      tag, type, text, selector, role,
+      tag, type, text, selector, role, readOnly: !!el.readOnly,
       href: tag === 'a' ? el.href : null,
       inForm: !!el.closest('form'),
       options: tag === 'select' ? Array.from(el.options).map((o) => o.value) : [],
@@ -169,6 +173,8 @@ export async function explore(
   const log = options.log ?? (() => undefined);
   const origin = new URL(startUrl).origin;
 
+  const dependent = options.dependent && /^http:\/\/127\.0\.0\.1:/.test(origin) &&
+    !allowMutations && !options.allowDestructive;
   const context: BrowserContext = await newContext(browser, options.storageState);
   let activeBlockedRecorder: ((method: string, url: string) => void) | undefined;
 
@@ -253,7 +259,8 @@ export async function explore(
 
       for (const c of candidates) {
         if (Date.now() >= deadline) break;
-        const cls = classify(c);
+        const cls = dependent && c.readOnly && c.tag === 'input' && ['','text','search'].includes(c.type)
+          ? {kind:'click' as const, sampleValues: undefined} : classify(c);
         if (!cls) continue;
         if (!options.allowDestructive && isDestructive(c.text)) {
           log(`skip destructive: ${c.text}`);
@@ -278,13 +285,23 @@ export async function explore(
           continue;
         }
 
-        if (tried >= maxActions) continue;
-        tried += 1;
+        const prefix = c.prefix ?? [];
+        if (tried + prefix.length >= maxActions) continue;
+        tried += 1 + prefix.length;
 
         const seen: Seen[] = [];
         let page: Page | undefined;
         try {
           page = await openPage(next.url);
+          for (const prior of prefix) {
+            const live = (await page.evaluate<Candidate[]>(COLLECT_SCRIPT)).find(x=>x.selector===prior.selector);
+            if (!live || live.inForm || isDestructive(live.text) || live.text !== prior.label ||
+              (prior.action === 'input' ? !['text','search',''].includes(live.type) :
+                live.tag !== 'button' && !live.readOnly)) throw new Error('Prerequisite changed');
+            const loc = page.locator(live.selector);
+            await loc.click({timeout:2000});
+            if (prior.action === 'input') await loc.fill(prior.value ?? '',{timeout:2000});
+          }
           const t0 = Date.now();
           const open = new Map<object, Seen>();
           activeBlockedRecorder = (method, url) => {
@@ -308,6 +325,19 @@ export async function explore(
           page.on('requestfailed', done);
           await performAction(page, c, cls.sampleValues);
           await settle(() => open.size, 2000);
+          if (dependent && prefix.length < 3 && !c.inForm && page.url() === pageUrl &&
+              (c.tag === 'button' || (c.tag === 'input' && ['','text','search'].includes(c.type))) &&
+              seen.every(r=>r.method==='GET')) {
+            const prior: JourneyStep = { action: cls.kind==='input'?'input':'click', selector:c.selector,
+              label:c.text, httpMethod:'GET', actionId:base.id,
+              ...(cls.sampleValues ? {value:cls.sampleValues[1],activateInput:true} : {}) };
+            const live = await page.evaluate<Candidate[]>(COLLECT_SCRIPT);
+            for (const child of live) {
+              if (child.inForm || !/^#[a-zA-Z][\w-]*$/.test(child.selector) ||
+                  !['button','input'].includes(child.tag) || candidates.some(x=>x.selector===child.selector)) continue;
+              candidates.push({...child,prefix:[...prefix,prior]});
+            }
+          }
         } catch (err) {
           log(`action failed (${c.selector}): ${err instanceof Error ? err.message : String(err)}`);
         } finally {
@@ -317,6 +347,7 @@ export async function explore(
 
         const inScope = seen.filter((r) => isInScope(r.url, origin));
         const action: ExploredAction = { ...base, ...summarize(inScope) };
+        if (prefix.length) action.prefix = prefix;
         if (cls.sampleValues && c.tag !== 'select') action.activateInput = true;
         if (cls.sampleValues) action.sampleValues = cls.sampleValues;
         actions.push(action);

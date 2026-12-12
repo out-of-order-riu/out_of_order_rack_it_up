@@ -52,7 +52,7 @@ try{
     const runner=createRunner({browser,origin:scope.origin,limiter,outDir,allowMutations:false,resetUrl:null})
     hits=[]
     const log=[]
-    const found=await explore(browser,pageUrl,{allowMutations:false,allowDestructive:false,maxActions:6,maxDepth:1,log:m=>log.push(m)})
+    const found=await explore(browser,pageUrl,{allowMutations:false,allowDestructive:false,dependent:true,maxActions:12,maxDepth:1,log:m=>log.push(m)})
     const generated=generateJourneys(found.actions)
     const done=()=>hits.some(h=>h[2]==='/done')
     const row={name,discovery:done(),patterns:found.actions.map(a=>a.requestUrlPattern||'-'),generated:generated.length,auto:0}
@@ -87,8 +87,8 @@ try{
     rows.push(row);save('summary',rows);console.log(JSON.stringify(row))
   }
   for(const r of rows.filter(r=>r.name!=='direct')){
-    assert.equal(r.auto,r.name==='activate'?2:0,r.name)
-    assert.equal(r.discovery,r.name==='activate',r.name)
+    assert.equal(r.auto,r.name==='activate'?2:1,r.name)
+    assert.equal(r.discovery,true,r.name)
   }
   assert(rows.find(r=>r.name==='activate').generated>0)
   assert(rows.find(r=>r.name==='background').patterns.includes('/heartbeat'))
