@@ -31,6 +31,8 @@ jobs:
       - run: npm --prefix dashboard ci
       - run: npm --prefix demo-app ci
       - run: node node_modules/playwright/cli.js install --with-deps chromium --only-shell
+      - run: node --test scripts/release-check.test.mjs
+      - run: bash scripts/publish-image.test.sh
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
