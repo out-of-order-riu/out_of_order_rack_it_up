@@ -2,12 +2,18 @@ name: Functional checks
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: functional-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   local-fixtures:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -15,12 +21,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            dashboard/package-lock.json
+            demo-app/package-lock.json
       - run: npm ci
       - run: npm --prefix dashboard ci
+      - run: npm --prefix demo-app ci
       - run: node node_modules/playwright/cli.js install --with-deps chromium --only-shell
+      - run: npm run lint
+      - run: npm run typecheck
       - run: npm run build
       - run: npm --prefix dashboard run build
-      - run: npm test -- tests/guided.test.ts tests/explorer.test.ts
+      # Isolate suites that write runs/findings.json.
+      - run: npm test -- --no-file-parallelism
       - run: npm --prefix dashboard test
+      - name: Dashboard browser tests (optional saved React, checkout and milestone imports skip without fixtures)
+        run: npm --prefix dashboard run test:browser
       - run: node test/review-live.mjs
         working-directory: dashboard
+      - run: npm --prefix demo-app run build
+      - run: npm --prefix demo-app test

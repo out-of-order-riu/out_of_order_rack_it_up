@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest an improvement to OutOfOrder
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use authorized synthetic examples only. Never post credentials, session files, raw reports, screenshots, private traces or sensitive application data. Follow SECURITY.md for vulnerabilities.
+  - type: textarea
+    attributes:
+      label: "What QA workflow is difficult today?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Proposed change and how to verify it"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Alternatives and tradeoffs (optional)"
+    validations:
+      required: false

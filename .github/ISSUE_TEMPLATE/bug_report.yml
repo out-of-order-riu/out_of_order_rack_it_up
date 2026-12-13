@@ -1,0 +1,27 @@
+name: Bug report
+description: Report a reproducible OutOfOrder problem
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use authorized synthetic examples only. Never post credentials, session files, raw reports, screenshots, private traces or sensitive application data. Follow SECURITY.md for vulnerabilities.
+  - type: textarea
+    attributes:
+      label: "OutOfOrder version or commit, OS, Node and browser"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Minimal steps with synthetic data"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Expected and observed results"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Redacted evidence references (optional)"
+    validations:
+      required: false

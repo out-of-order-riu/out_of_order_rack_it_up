@@ -1,0 +1,48 @@
+name: OSS evaluation
+description: Record an authorized evaluation using FUNCTIONAL_ACCEPTANCE.md
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use authorized synthetic examples only. Never post credentials, session files, raw reports, screenshots, private traces or sensitive application data. Follow SECURITY.md for vulnerabilities.
+        Count each workflow once. Mark untested modules as "not run" and explain why.
+  - type: textarea
+    attributes:
+      label: "Application name and version, OutOfOrder commit and synthetic seed"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Discovery results including interactions and eligible journeys"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Verified functional checks including expectation sources and outcomes"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Reliability comparisons including versions, replay counts and results"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Accessibility findings including scope, rules and affected elements"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "AI recommendation quality including useful, incorrect or unsafe suggestions"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Blockers and inconclusive results"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Redacted evidence references by workflow and version"
+    validations:
+      required: true
