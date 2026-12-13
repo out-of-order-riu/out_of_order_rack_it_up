@@ -107,6 +107,15 @@ function pageKey(url: string): string {
   return u.href;
 }
 
+/**
+ * Text/search inputs are the controls most likely to drive an observable request or visible change, so a
+ * limited action budget is spent on them before buttons and selects. Stable: DOM order breaks ties.
+ */
+export function rankCandidates<T extends { tag: string; type?: string }>(candidates: readonly T[]): T[] {
+  const weight = (c: T): number => (c.tag === 'textarea' || (c.tag === 'input' && ['', 'text', 'search'].includes(c.type ?? ''))) ? 0 : 1;
+  return candidates.map((c, i) => [c, i] as const).sort((a, b) => weight(a[0]) - weight(b[0]) || a[1] - b[1]).map(([c]) => c);
+}
+
 function classify(c: Candidate): { kind: ActionKind; sampleValues?: [string, string] } | undefined {
   if (c.tag === 'a') return { kind: 'link' };
   if (c.tag === 'textarea') return { kind: 'input', sampleValues: ['re', 'react'] };
@@ -270,7 +279,7 @@ export async function explore(
       if (!isInScope(pageUrl, origin)) continue;
 
       pages.add(pageUrl);
-      for (const c of candidates) {
+      for (const c of rankCandidates(candidates)) {
         if (Date.now() >= deadline) break;
         const cls = dependent && c.readOnly && c.tag === 'input' && ['','text','search'].includes(c.type)
           ? {kind:'click' as const, sampleValues: undefined} : classify(c);
