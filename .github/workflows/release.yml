@@ -65,13 +65,15 @@ jobs:
         run: |
           test -n "$OWNER"
           npm owner ls outoforder | awk '{print $1}' | grep -Fx -- "$OWNER"
-          current=$(npm view outoforder dist-tags --json | jq -r --arg channel "$CHANNEL" '.[$channel] // empty')
+          # Use one registry document. npm view can return an array across versions.
+          metadata=$(curl -fsS --retry 3 https://registry.npmjs.org/outoforder)
+          jq -e '.name == "outoforder" and (.versions | type == "object") and (."dist-tags" | type == "object")' <<< "$metadata" >/dev/null
+          current=$(jq -r --arg channel "$CHANNEL" '."dist-tags"[$channel] // empty' <<< "$metadata")
           if [[ "$CHANNEL" == latest ]]; then
             test "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -1)" = "$VERSION"
           fi
-          versions=$(npm view outoforder versions --json)
-          if jq -e --arg v "$VERSION" 'index($v) != null' <<< "$versions"; then
-            test "$(npm view "outoforder@$VERSION" dist.integrity)" = "sha512-$(openssl dgst -sha512 -binary release.tgz | openssl base64 -A)"
+          if jq -e --arg v "$VERSION" '.versions | has($v)' <<< "$metadata" >/dev/null; then
+            test "$(jq -er --arg v "$VERSION" '.versions[$v].dist.integrity' <<< "$metadata")" = "sha512-$(openssl dgst -sha512 -binary release.tgz | openssl base64 -A)"
             test "$current" = "$VERSION"
           else
             npm publish ./release.tgz --ignore-scripts --access public --tag "$CHANNEL" --provenance
