@@ -10,7 +10,7 @@ let server, browser, url;
 before(async () => {
   server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
   url = `http://127.0.0.1:${server.httpServer.address().port}`;
-  browser = await chromium.launch();
+  browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL });
 });
 
 after(async () => {
@@ -57,6 +57,55 @@ async function importFiles(page, files) {
   await page.getByRole('button', { name: 'Choose report files' }).click();
   await (await chooser).setFiles(files);
 }
+
+test('advisor runs on demand and clears advice when replacing a report with the same filename', async () => {
+  await withPage(async page => {
+    let calls = 0;
+    await page.route('**/api/adaption/coverage', route => {
+      calls++;
+      assert.doesNotMatch(route.request().postData(), /checkout|http|private/i);
+      return route.fulfill({ json: {
+        assessment: 'Evaluation completeness unknown', limitations: ['Limited scope'],
+        recommendations: [{ check: 'Review retry behavior', expectation: 'One outcome', reference: 'testing.counts' }],
+        uncertainty: 'Other journeys are unknown',
+      } });
+    });
+    await importFiles(page, [json('report.json', fullReport)]);
+    const button = page.getByRole('button', { name: 'Analyze Coverage' });
+    await button.waitFor();
+    assert.equal(calls, 0);
+    await button.click();
+    const advice = page.getByText('Review retry behavior');
+    await advice.waitFor();
+    await page.getByRole('button', { name: 'Overview' }).click();
+    await importFiles(page, [json('report.json', empty)]);
+    await button.waitFor();
+    assert.equal(await advice.count(), 0);
+    assert.equal(calls, 1);
+  });
+});
+
+test('leaving a report aborts pending coverage analysis', async () => {
+  await withPage(async page => {
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/adaption/coverage', async route => {
+      await pending;
+      await route.fulfill({ status: 503, json: { error: 'Previous analysis failed' } });
+    });
+    await importFiles(page, [json('report.json', fullReport)]);
+    const failed = page.waitForEvent('requestfailed', req => req.url().endsWith('/api/adaption/coverage'));
+    const requested = page.waitForRequest('**/api/adaption/coverage');
+    await page.getByRole('button', { name: 'Analyze Coverage' }).click();
+    await requested;
+    await page.getByRole('button', { name: 'Overview' }).click();
+    release();
+    await failed;
+    await importFiles(page, [json('report.json', empty)]);
+    await page.getByRole('button', { name: 'Analyze Coverage' }).waitFor();
+    assert.equal(await page.getByText('Previous analysis failed').count(), 0);
+  });
+});
 
 test('imports a report with the keyboard-accessible picker and opens inert finding evidence', async () => {
   await withPage(async page => {
@@ -416,3 +465,98 @@ for (const [folder, bugs] of [['01-mealie-31',1], ['02-mealie-32',0], ['03-ineli
     });
   });
 }
+
+test('planner isolates local IDs, previews consent, exports review and calls once per click', async () => {
+  await withPage(async page => {
+    page.setDefaultTimeout(6000);
+    await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+    const requests = [];
+    const context = 'Show only tracks matching the latest query.';
+    await page.route('**/api/adaption/coverage', route => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({json:{
+        provider:'Adaption', model:'fixture', latencyMs:321, usage:{total_tokens:99},
+        recommendations:[{ category:'expected-behavior', reference:'J1', basis:'no-correctness-checks',
+          check:'Compare two song searches.', expectation:'Only matches for the latest query should remain.',
+          prerequisite:'Choose two distinct tracks.', uncertainty:'Matching rules are unknown.' }],
+      }});
+    });
+    const journeys = [{journeyId:'private-journey',disposition:'no-correctness-checks'},
+      {journeyId:'other',disposition:'evaluated'}];
+    await importFiles(page,[json('report.json',{findings:[],coverage:{journeys}})]);
+    const panel = page.getByRole('region',{name:'Adaptive QA Planner'});
+    await panel.getByText(/1 of 2 recorded journeys fully evaluated.*50%/).waitFor();
+    await panel.locator('textarea').fill(context);
+    const preview = panel.locator('pre');
+    assert.doesNotMatch(await preview.textContent(),/private-journey|latest query/);
+    await panel.getByLabel(/Include context/).check();
+    assert.match(await preview.textContent(),/latest query/);
+    const analyze = panel.getByRole('button',{name:'Analyze Coverage'});
+    await analyze.click();
+    await panel.getByLabel('Reviewed').check();
+    await panel.getByText('Copy QA Plan').click();
+    await panel.getByText('QA plan copied.').waitFor();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(copied,/Deterministic observations[\s\S]*Developer context[\s\S]*latest query[\s\S]*AI proposals[\s\S]*Reviewed[\s\S]*Outstanding work/);
+    assert.doesNotMatch(copied,/private-journey/);
+    assert.doesNotMatch(copied.split('AI proposals')[0], /Compare two song searches|Only matches for the latest/);
+    assert.match(copied, /AI proposals[\s\S]*Evidence · J1 · no-correctness-checks[\s\S]*Proposed check · Compare two song searches/);
+    const download = page.waitForEvent('download');
+    await panel.getByText('Download QA Plan').click();
+    assert.equal(await readFile(await (await download).path(),'utf8'),copied.replaceAll('\r\n','\n'));
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].context,context);
+    assert.doesNotMatch(JSON.stringify(requests),/private-journey/);
+    await panel.locator('textarea').fill('Another example');
+    await analyze.click();
+    await panel.getByText('Compare two song searches.').waitFor();
+    assert.equal(await panel.getByLabel('Reviewed').isChecked(),false);
+    assert.equal(requests.length,2);
+    assert.equal(requests[1].context,undefined);
+  });
+});
+
+test('planner separates accessibility only from unknown legacy coverage', async () => {
+  await withPage(async page => {
+    page.setDefaultTimeout(5000);
+    await importFiles(page,[json('report.json',{findings:[],modules:{
+      workflow:{status:'not-requested'},reliability:{status:'not-requested'},accessibility:{status:'completed'},
+    }})]);
+    const panel = page.getByRole('region',{name:'Adaptive QA Planner'});
+    await panel.getByText('Reliability evaluation not requested').waitFor();
+    assert.doesNotMatch(await panel.innerText(), /%|baseline/i);
+    await page.getByRole('button',{name:'Overview'}).click();
+    await importFiles(page,[json('report.json',empty)]);
+    await panel.getByText('Recorded journey coverage unknown').waitFor();
+  });
+});
+
+test('planner offers local recovery without inventing an AI plan for zero journeys', async () => {
+  await withPage(async page => {
+    await page.route('**/api/adaption/coverage', route => route.fulfill({ status:502, json:{ error:'Invalid advice (shape)' } }));
+    await importFiles(page, [json('detection-report.json', { findings:[], coverage:{ journeys:[] } })]);
+    const panel = page.locator('.planner');
+    await panel.getByText('Analyze Coverage').click();
+    await panel.getByText(/deterministic fallback/).waitFor({ timeout:5000 });
+    assert.equal(await panel.getByText('Download QA Plan').count(), 0);
+    assert.equal(await page.getByRole('button',{name:'Download JSON'}).count(), 1);
+  });
+});
+
+test('planner keeps request-specific manual guidance when AI advice is rejected', async () => {
+  await withPage(async page => {
+    await page.route('**/api/adaption/coverage', route => route.fulfill({
+      status:502, json:{ error:'Invalid advice (request relevance)' },
+    }));
+    const journeys = ['no-request-pair','nonrecurring-request'].map((eligibilityIssue,i) => ({
+      journeyId:'local-'+i, disposition:'no-correctness-checks', eligibilityIssue, completedComparisons:0,
+    }));
+    await importFiles(page,[json('detection-report.json',{findings:[],coverage:{journeys}})]);
+    const panel = page.locator('.planner');
+    await panel.getByText('Analyze Coverage').click();
+    await panel.getByText(/deterministic fallback/).waitFor({timeout:5000});
+    assert.match(await panel.innerText(), /J1 · no-request-pair.*two comparable requests/);
+    assert.match(await panel.innerText(), /J2 · nonrecurring-request.*same requests recur/);
+    assert.equal(await panel.getByText('Download QA Plan').count(), 0);
+  });
+});

@@ -8,6 +8,38 @@ cd dashboard
 npm.cmd ci
 ```
 
+## Adaptive QA Planner
+
+Set `ADAPTION_API_KEY` and `ADAPTION_MODEL` in the ignored `dashboard/.env` file or the bridge environment.
+Use the verified hosted model `gemma-4-26b-a4b-it` or a configured `stack:<slug>`.
+Keep both variables server-side. Restart `npm.cmd run bridge` after changes.
+Run `npm.cmd run dev` in a second dashboard terminal, open http://127.0.0.1:5174 and choose
+`offline-demo/detection-report.json` with **Choose report files**. Find **Adaptive QA Planner** and click **Analyze Coverage**.
+
+Each click makes one potentially billable [Responses API](https://docs.adaptionlabs.ai/api/resources/responses/methods/create) request when configured.
+Preview the anonymous evidence before sending. All recorded journeys contribute to reason counts. Up to six representative rows are sent. The mapping to local journey IDs stays in the browser.
+Optionally enter a short public description and intended behavior, then select **Include context**. Edits clear consent. Avoid any private details.
+The request [overrides stack defaults](https://docs.adaptionlabs.ai/inference-stacks/generate-a-model-response/) to disable tools, memory and self-improvement and sets storage off.
+Switching reports discards pending advice. An already submitted request may still incur charges.
+The dashboard computes recorded journey coverage locally. The bridge chooses applicable categories and evidence references. The model proposes manual checks, expectations, prerequisites and unknowns. Validation cannot establish factual accuracy.
+Use **Reviewed** to record review only. **Copy QA Plan** and **Download QA Plan** include the submitted context and review status. Save the plan before navigating away or analyzing again. The coding-agent export stays independent.
+
+### Optional live verification
+
+From `dashboard`, run `node --env-file=.env test/adaption-live.mjs` to send three requests.
+Append `defect`, `control` or `partial` to send just one. With shell credentials omit `--env-file=.env`.
+The planner cases are `missing`, `baseline`, `music` and `accessibility`. Each selected case sends one request.
+The script prints the returned model (or configured fallback), elapsed milliseconds, token usage when available and validated advice.
+The fixtures in `test/advisor-examples.json` are projections of three saved guided reliability reports.
+
+| Example | Evidence | Review the recommendation for |
+| --- | --- | --- |
+| defect | One confirmed finding and one comparison | Regression coverage for the observed behavior |
+| control | One evaluated journey and no findings | Additional orders or timing variations without asserting a defect |
+| partial | One partial journey and zero comparisons | A comparable baseline and observable outcome before drawing conclusions |
+
+Normal tests use simulated provider responses and never require a key.
+
 Run `npm.cmd run bridge` and `npm.cmd run dev` in separate terminals from `dashboard/`. Start the buggy demo with `npm.cmd run dev` from `demo-app/`. Open `http://127.0.0.1:5174/`, enter `http://127.0.0.1:5173/orders`, select the authorization checkbox, and choose **Run Scan**. The bridge listens on port 5175 and the demo on port 5173. Live scans accept loopback HTTP targets only. The engine still verifies scope and enforces its limits. Standard scans block non-read-only HTTP methods; GET may still have side effects. Only the explicitly authorized disposable checkout preset enables mutation flags. One scan can run at a time. Status and bounded diagnostics appear on the overview, and a successful report opens automatically. A failed scan leaves the error visible. Keep the bridge local; it is not a public service.
 You can switch to **Scan report** while a scan runs. Its status and diagnostics stay visible there, and the new report opens when the scan completes. Returning to Overview does not start a second scan.
 

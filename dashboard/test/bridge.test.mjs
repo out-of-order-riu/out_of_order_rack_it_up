@@ -16,6 +16,9 @@ test('scanner inherits configured Chromium or falls back to the existing local i
     const defaultInstalled = join(root, 'browser.exe');
     await writeFile(defaultInstalled, '');
     const clean = { TEST_SETTING: 'kept' };
+    const configuredAdvisor = { ...clean, ADAPTION_API_KEY: 'private' };
+    assert.deepEqual(scannerEnvironment(configuredAdvisor, defaultInstalled, root), clean);
+    assert.equal(configuredAdvisor.ADAPTION_API_KEY, 'private');
     assert.equal(scannerEnvironment(clean, defaultInstalled, root), clean);
     assert.deepEqual(scannerEnvironment(clean, missing, root), { ...clean, PLAYWRIGHT_BROWSERS_PATH: root });
     assert.equal(scannerEnvironment(clean, missing, missing), clean);

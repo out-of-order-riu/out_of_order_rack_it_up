@@ -205,7 +205,7 @@ function coverage(value: unknown, path: string) {
       disposition: choice(...dispositions)(item.disposition, `${entryPath}.disposition`),
       eligibilityIssue: field(item, 'eligibilityIssue', entryPath, choice('nonrecurring-request', 'no-request-pair')),
       baselineIssue: field(item, 'baselineIssue', entryPath, choice('execution-failed', 'unstable-state', 'invalid-timing')),
-      ineligible: field(item, 'ineligiblePerturbations', entryPath, count) ?? 0,
+      ineligible: field(item, 'ineligiblePerturbations', entryPath, count),
       invalid: field(item, 'invalidPerturbations', entryPath, count) ?? 0,
       trials: field(item, 'executions', entryPath, (v,p) => field(object(v,p), 'perturbation', p, count)),
       baselineChecks: (field(item, 'passedBaselineChecks', entryPath, count) ?? 0) +
@@ -216,7 +216,7 @@ function coverage(value: unknown, path: string) {
       budgetSkipped: field(item, 'budgetSkipped', entryPath, count) ?? 0,
       unappliedPerturbations: field(item, 'unappliedPerturbations', entryPath, count) ?? 0,
       comparisonInconclusive: field(item, 'comparisonInconclusive', entryPath, count) ?? 0,
-      completedComparisons: field(item, 'completedComparisons', entryPath, count) ?? 0,
+      completedComparisons: field(item, 'completedComparisons', entryPath, count),
     };
   })(input.journeys, `${path}.journeys`);
   const excluded = field(input, 'excludedActions', path, object);
@@ -423,7 +423,7 @@ function detection(value: Fields, path: string) {
   const modules = field(value, 'modules', path, readModules);
   if (workflow?.reliability) {
     const check = detail?.journeys[0];
-    if (!check || detail?.journeys.length !== 1 || check.completedComparisons !== workflow.reliability.comparisons ||
+    if (!check || detail?.journeys.length !== 1 || (check.completedComparisons ?? 0) !== workflow.reliability.comparisons ||
         (workflow.reliability.status === 'evaluated' && check.disposition !== 'evaluated')) {
       invalid(path, 'guided reliability matching detector coverage');
     }

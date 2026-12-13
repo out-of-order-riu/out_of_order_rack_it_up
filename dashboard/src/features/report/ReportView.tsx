@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
+import { buildAgentEvidence } from './agentEvidence';
 import { severities, type CoverageSummary, type Finding, type Report } from './report';
 import { FindingCard } from '../../components/FindingCard';
 import { AgentExport } from './AgentExport';
 import { AiInsights } from './AiInsights';
+import { Advisor } from './Advisor';
 
 const moduleNames = [['workflow', 'Guided workflow'], ['reliability', 'Async reliability'], ['accessibility', 'Accessibility']] as const;
 const moduleText = {
@@ -16,6 +19,7 @@ const scopeMethods = {
 };
 
 export function ReportView({ report, open }: { report: Report; open: (finding: Finding) => void }) {
+  const evidence = useMemo(() => buildAgentEvidence(report), [report]);
   const { scope, exploration, detection, confirmed, suspected, unclassified } = report;
   const counts = [...report.counts, report.unscored];
   // Accessibility-only runs never request the async detector, so "coverage not recorded" would be misleading.
@@ -60,10 +64,10 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
       </details>}
       {detection && (detection.workflow?.source !== 'developer-supplied' || detection.workflow.reliability) && <p><strong>Detector checks</strong> · {a11yOnly ? 'Not requested for this run' : coverageText(detection.coverage)}</p>}
       {!!detection?.outcomes?.length && <details className="diagnostics" open={detection.outcomes.some(row => row.disposition !== 'evaluated')}>
-        <summary>Journey outcomes · {detection.outcomes.reduce((n,row) => n + row.completedComparisons, 0)} completed comparisons</summary>
+        <summary>Journey outcomes · {detection.outcomes.some(row => row.completedComparisons == null) ? 'Unknown' : detection.outcomes.reduce((n,row) => n + (row.completedComparisons ?? 0), 0)} completed comparisons</summary>
         <p>Replay counts show which interactions ran. A completed comparison tests behavior under a changed request schedule. Only reproduced defects appear under Confirmed bugs.</p>
         <ul>{detection.outcomes.map((row,i) => <li key={i} style={{overflowWrap:'anywhere'}}>
-          <strong>{row.label}</strong> · {row.journeyId} · {row.completedComparisons} comparisons
+          <strong>{row.label}</strong> · {row.journeyId} · {row.completedComparisons ?? 'Unknown'} comparisons
           {!!row.trials && ' · applicable schedule trials: '+row.trials}
           {!!row.baselineChecks && ' · baseline correctness checks: '+row.baselineChecks}
           {row.baselineIssue && ' · '+row.baselineIssue.replaceAll('-', ' ')}
@@ -111,8 +115,9 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
         {v.count > v.targets.length && <p>Showing the first 20 elements.</p>}
       </details>)}
     </section>}
-    <AgentExport report={report} />
+    <AgentExport evidence={evidence} />
     <AiInsights report={report} open={open} />
+    <Advisor report={report} json={evidence.json} />
     <section aria-labelledby="confirmed">
       <h2 id="confirmed">Confirmed bugs <span className="total">{confirmed.length}</span></h2>
       {detection && <ul className="counts" aria-label="Severity counts">

@@ -199,3 +199,10 @@ pre { margin: .4rem 0 0; white-space: pre-wrap; background: #101214; border: 1px
   .counts li { margin-right: .7rem; padding-right: .7rem; }
   .report-meta { overflow-wrap: anywhere; }
 }
+
+.planner { overflow-wrap: anywhere; }
+.planner details, .planner li { margin: 1rem 0; }
+.planner label { display: block; margin-top: 1rem; }
+.planner textarea { display: block; width: 100%; margin-top: .5rem; padding: .75rem; font: inherit; resize: vertical; }
+.planner pre { white-space: pre-wrap; max-height: 18rem; overflow: auto; }
+.planner input[type=checkbox] { width: auto; }
