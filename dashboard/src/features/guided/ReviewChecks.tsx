@@ -16,7 +16,7 @@ export function ReviewChecks({ review, ...props }: Props & {review:NonNullable<R
   const option = review.options[index];
   return <section className="panel scan review" aria-label="Review discovered checks">
     <h2>Review discovered checks</h2>
-    <p>Functional candidates · {review.candidates ?? 'unknown (older discovery)'} · Single GET candidates · {review.getCandidates ?? 'unknown'}
+    <p>Functional candidates · {review.candidates ?? 'unknown (missing eligible page evidence)'} · Single GET candidates · {review.getCandidates ?? 'unknown'}
       {' · '}{review.navigation} links · {review.views} eligible source pages · {review.duplicates} duplicates</p>
     <p>Observations only. No expectations reviewed or assertions verified during discovery.</p>
     {!!review.manual.length && <details><summary>Manual QA · unsupported or ambiguous probes</summary>

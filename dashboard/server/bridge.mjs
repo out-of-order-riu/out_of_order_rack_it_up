@@ -148,6 +148,7 @@ export function reviewedPlan(target, review) {
       (path !== undefined && (typeof path !== 'string' || !/^\/[A-Za-z0-9_-][A-Za-z0-9_/-]{0,127}$/.test(path))) ||
       (evaluate && !path)) throw new Error('Unsupported control, input or GET path. Keep this check manual.');
   return {
+    reviewed:true,
     steps:action === 'page' ? [] : [{action,id,...(input ? {value:input} : {})}],
     expect:{...(path ? {path} : {visibleOnly:true}),text:expected,...(also ? {alsoText:also} : {})},
     ...(form ? {readOnlySearchForm:true} : {}),

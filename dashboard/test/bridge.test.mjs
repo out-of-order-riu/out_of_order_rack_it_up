@@ -262,7 +262,7 @@ test('only confirmed single read-only checks become declarations', () => {
   const target = 'http://127.0.0.1:1234/catalog';
   const review = {action:'input',id:'q',input:'Blue',expected:'Sky',form:true,confirmed:true,evaluate:true,path:'/search'};
   assert.deepEqual(reviewedPlan(target,review),{
-    steps:[{action:'input',id:'q',value:'Blue'}],expect:{path:'/search',text:'Sky'},readOnlySearchForm:true,
+    reviewed:true,steps:[{action:'input',id:'q',value:'Blue'}],expect:{path:'/search',text:'Sky'},readOnlySearchForm:true,
   });
   for (const change of [{confirmed:false},{id:'q,button'},{action:'submit'},{input:''},{path:undefined},
     {path:'//other'},{expected:'" >> css=*'},{storageState:'x'},{steps:[]},{selector:'#other'},{evaluate:1}])

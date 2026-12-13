@@ -185,6 +185,7 @@ export interface ExploredAction {
 
 export interface ExploreResult {
   pages?: string[];
+  loadedPages?: number;
   failedPages?: number;
   truncated?: boolean;
   baseUrl: string;

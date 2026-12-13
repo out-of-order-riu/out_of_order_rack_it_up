@@ -277,7 +277,7 @@ function workflowSummary(value: unknown, path: string) {
     const spec = object(value,p);
     const kind = choice('get','page','transition')(spec.kind,p);
     if (kind !== 'get' && (spec.path !== undefined || data.reliability !== undefined)) invalid(p,'functional-only evidence');
-    return {kind, expected:requiredText(spec.expected,p), also:field(spec,'also',p,requiredText),
+    return {kind, reviewed:field(spec,'reviewed',p,boolean), expected:requiredText(spec.expected,p), also:field(spec,'also',p,requiredText),
       path:kind === 'get' ? requiredText(spec.path,p) : undefined};
   });
   const checks = list((entry,p) => {
@@ -499,7 +499,7 @@ function exploration(input: Fields, path: string) {
     actions: actions.length,
     asyncActions: actions.filter(action=>action.async).length,
     review: proposals(baseUrl, actions, input.pages),
-    discovery: !Array.isArray(input.pages) ? 'unknown' : !input.pages.length ? 'failed · no page loaded'
+    discovery: !Array.isArray(input.pages) ? 'unknown' : input.loadedPages === 0 ? 'failed · no page loaded'
       : input.failedPages || input.truncated ? 'partial · page failures or scan limit reached' : 'completed within configured depth',
   };
 }

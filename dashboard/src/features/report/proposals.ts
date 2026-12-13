@@ -15,6 +15,7 @@ export function proposals(base: string, actions: Entry[], pages: unknown) {
   const local = (url: unknown): url is string => typeof url === 'string' &&
     /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/[A-Za-z0-9_/-]*$/.test(url) &&
     url.startsWith(origin + '/') && url.length <= 2048;
+  const known = Array.isArray(pages) && pages.length > 0;
   const views = new Set<string>(Array.isArray(pages) ? pages.filter(local) : []);
   const unique = new Map<string, Proposal>();
   const manual = new Map<string, number>();
@@ -50,6 +51,6 @@ export function proposals(base: string, actions: Entry[], pages: unknown) {
   const options = ranked.slice(0,12);
   for (const target of [...views].slice(0,12)) options.push({target,action:'page',id:'',form:false,changed:false,source:'explore.json · source page'});
   return {options, manual:[...manual], navigation, duplicates, views:views.size,
-    candidates:Array.isArray(pages) ? ranked.length : undefined,
-    getCandidates:Array.isArray(pages) ? ranked.filter(item=>item.path).length : undefined};
+    candidates:known ? ranked.length : undefined,
+    getCandidates:known ? ranked.filter(item=>item.path).length : undefined};
 }

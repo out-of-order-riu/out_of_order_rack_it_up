@@ -47,7 +47,9 @@ export function parseGuided(pageUrl: string, raw: string) {
   const paired = !!parsed && typeof parsed === 'object' && 'previousText' in parsed;
   // Opt-in contract: the fixture's search input lives in a same-origin GET form. See runner for the exact limits.
   const searchForm = !!parsed && typeof parsed === 'object' && 'readOnlySearchForm' in parsed;
-  const spec = record(parsed, [...(paired ? ['steps','expect','previousText'] : ['steps','expect']), ...(searchForm ? ['readOnlySearchForm'] : [])]);
+  const reviewed = !!parsed && typeof parsed === 'object' && 'reviewed' in parsed;
+  const spec = record(parsed, [...(reviewed ? ['reviewed'] : []), ...(paired ? ['steps','expect','previousText'] : ['steps','expect']), ...(searchForm ? ['readOnlySearchForm'] : [])]);
+  check(!reviewed || spec.reviewed === true, 'Review attestation must be true when present');
   check(!searchForm || spec.readOnlySearchForm === true, 'readOnlySearchForm must be true when present');
   const visibleOnly = !!spec.expect && typeof spec.expect === 'object' && 'visibleOnly' in spec.expect;
   check(!visibleOnly || !paired, 'Paired outcomes require GET evidence');
@@ -79,7 +81,7 @@ export function parseGuided(pageUrl: string, raw: string) {
   }
   const journey: Journey = {id:'guided-qa', name:'Developer-supplied baseline', pageUrl,
     steps, template:'failure', priority:1};
-  return {journey, outcome:{...(paired ? {previousText:text(spec.previousText)} : {}),path,
+  return {journey, ...(reviewed ? {reviewed:true} : {}), outcome:{...(paired ? {previousText:text(spec.previousText)} : {}),path,
     ...(visibleOnly ? {visibleOnly:true} : {}),
     ...(additional ? {also:{selector:textLocator(expect.alsoText),text:text(expect.alsoText)}} : {}),
     selector:byText ? textLocator(expect.text) : locator(expect), text:text(expect.text),

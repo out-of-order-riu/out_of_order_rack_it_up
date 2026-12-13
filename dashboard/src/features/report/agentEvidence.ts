@@ -257,7 +257,7 @@ function workflow(report: Report) {
     source: value.source,
     message: text(value.message, 900) ?? '',
     ...(value.source === 'developer-supplied' && value.assertion ? {
-      assertion: {kind:value.assertion.kind, verified:value.verified, requiredTexts:value.assertion.also ? 2 : 1},
+      assertion: {kind:value.assertion.kind, reviewed:value.assertion.reviewed ?? null, verified:value.verified, requiredTexts:value.assertion.also ? 2 : 1},
     } : {}),
     ...(value.reliability ? {
       reliability: {

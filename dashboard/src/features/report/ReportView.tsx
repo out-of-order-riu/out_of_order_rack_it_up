@@ -45,7 +45,7 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
           : 'Not recorded in this import'}</p>}
       {detection?.workflow && <p><strong>Workflow</strong> · {detection.workflow.message}</p>}
       {detection?.workflow?.source === 'developer-supplied' && detection.workflow.assertion &&
-        <p><strong>Declared expectation</strong> · {detection.workflow.assertion.kind} · “{detection.workflow.assertion.expected}”
+        <p><strong>{detection.workflow.assertion.reviewed ? 'Operator-reviewed expectation' : 'Declared expectation'}</strong> · {detection.workflow.assertion.kind} · “{detection.workflow.assertion.expected}”
           {detection.workflow.assertion.also && <> and “{detection.workflow.assertion.also}”</>}
           {detection.workflow.assertion.path && <> · GET {detection.workflow.assertion.path}</>}
           {' · '}Functional checks verified · {detection.workflow.verified ? 1 : 0} of 1</p>}

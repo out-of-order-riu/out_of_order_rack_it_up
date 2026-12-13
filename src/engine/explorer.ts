@@ -388,5 +388,6 @@ export async function explore(
     await context.close();
   }
 
-  return { baseUrl: origin, pages:[...pages], failedPages, truncated:Date.now() >= deadline || tried >= maxActions, exploredAt: new Date().toISOString(), actions };
+  return { baseUrl: origin, loadedPages:pages.size,
+    pages:[...pages].filter(url=>/^http:\/\/127\.0\.0\.1:\d+\/[A-Za-z0-9_/-]*$/.test(url)), failedPages, truncated:Date.now() >= deadline || tried >= maxActions, exploredAt: new Date().toISOString(), actions };
 }

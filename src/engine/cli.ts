@@ -336,7 +336,7 @@ program.command('guided <url>')
         trials, ineligible:detail?.ineligiblePerturbations ?? 0, comparisons:detail?.completedComparisons ?? 0,
         status:detail?.disposition === 'evaluated' && detail.completedComparisons > 0 ? 'evaluated':'inconclusive',
       } : undefined;
-      const assertion = {kind:plan.outcome.visibleOnly ? (plan.journey.steps.length ? 'transition' : 'page') : 'get',
+      const assertion = {reviewed:plan.reviewed,kind:plan.outcome.visibleOnly ? (plan.journey.steps.length ? 'transition' : 'page') : 'get',
         expected:plan.outcome.text, also:plan.outcome.also?.text, path:plan.outcome.path || undefined};
       const workflow = {source:'developer-supplied',assertion,reliability, discovered:0, attempted:checks.length,
         evaluation:observed === 3 ? 'completed' : 'inconclusive',
