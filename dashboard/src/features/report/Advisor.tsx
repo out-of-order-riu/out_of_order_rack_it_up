@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { advisorEvidence, contextText, projectJourneys, type Evidence } from './advisorEvidence.mjs';
+import { advisorEvidence, contextText, priorities, projectJourneys, type Evidence } from './advisorEvidence.mjs';
 import type { Report } from './report';
 
 type Item = {
@@ -163,6 +163,12 @@ function Planner({ report, evidence, mapping, lines }: {
       <summary>Journey references · local mapping only</summary>
       {evidence.detail.samples.map(row => <p key={row.reference}>{row.reference} · {mapping?.[row.reference]} · {row.disposition} · {row.completedComparisons ?? 'Unknown'} comparisons · {row.ineligible ?? 'Unknown'} ineligible</p>)}
     </details>}
+    <h3>Local priorities</h3>
+    <ol>{priorities(evidence).map(item => <li key={item.category}>
+      <strong>{labels[item.category]}</strong> · {item.reference} · {item.basis}
+      <p className="muted">{reviewNote(item.category)}</p>
+    </li>)}</ol>
+    <p>Requesting a plan sends the previewed evidence to Adaption for proposed manual checks. Compare each proposal with the local priority and verify its expectation before marking it reviewed.</p>
     <label>Optional application description and intended behavior
       <textarea rows={3} maxLength={360} value={draft} disabled={loading}
         placeholder="Describe what a user should see after an action."
@@ -191,6 +197,7 @@ function Planner({ report, evidence, mapping, lines }: {
       <ol>{plan.recommendations.map((item,i) => <li key={i}>
         <strong>{labels[item.category]}</strong>
         <p className="muted">Evidence · {item.reference} · {item.basis}</p>
+        <p><b>Adaption proposal</b></p>
         <p>{item.check}</p>
         <p><b>Proposed expectation</b> · {item.expectation}</p>
         <p>Prerequisite · {item.prerequisite}</p>
@@ -200,6 +207,7 @@ function Planner({ report, evidence, mapping, lines }: {
           setReviewed(e.target.checked ? [...reviewed,i] : reviewed.filter(n => n !== i)); setMessage('');
         }} /> Reviewed</label>
       </li>)}</ol>
+      <p>{reviewed.length} of {plan.recommendations.length} reviewed. Downloads include pending checks with their review status.</p>
       <p>Review records no execution or verdict. All applicable checks still need independent verification.</p>
       <button type="button" onClick={async () => {
         try { await navigator.clipboard.writeText(text); setMessage('QA plan copied.'); }

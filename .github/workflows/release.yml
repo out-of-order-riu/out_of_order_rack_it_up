@@ -40,12 +40,14 @@ jobs:
     environment: production
     permissions:
       contents: read
-      packages: write
       id-token: write
     env:
       VERSION: ${{ needs.verify.outputs.version }}
       CHANNEL: ${{ needs.verify.outputs.channel }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -56,39 +58,62 @@ jobs:
           name: distribution
       - run: |
           sha256sum -c SHA256SUMS
-          docker load -i image.tar.gz
-          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' outoforder:test)" = "$GITHUB_SHA"
+          test "$(tar -xOf release.tgz package/package.json | jq -er '.name + "@" + .version')" = "outoforder@$VERSION"
           npm install -g npm@latest
       - name: Check ownership and publish or verify identical npm bytes
         env:
           OWNER: ${{ vars.NPM_OWNER }}
         run: |
+          set -euo pipefail
           test -n "$OWNER"
           npm owner ls outoforder | awk '{print $1}' | grep -Fx -- "$OWNER"
-          # Use one registry document. npm view can return an array across versions.
-          metadata=$(curl -fsS --retry 3 https://registry.npmjs.org/outoforder)
-          jq -e '.name == "outoforder" and (.versions | type == "object") and (."dist-tags" | type == "object")' <<< "$metadata" >/dev/null
-          current=$(jq -r --arg channel "$CHANNEL" '."dist-tags"[$channel] // empty' <<< "$metadata")
-          if [[ "$CHANNEL" == latest ]]; then
-            test "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -1)" = "$VERSION"
-          fi
-          if jq -e --arg v "$VERSION" '.versions | has($v)' <<< "$metadata" >/dev/null; then
-            test "$(jq -er --arg v "$VERSION" '.versions[$v].dist.integrity' <<< "$metadata")" = "sha512-$(openssl dgst -sha512 -binary release.tgz | openssl base64 -A)"
-            test "$current" = "$VERSION"
-          else
+          check() {
+            curl -fsS --retry 3 https://registry.npmjs.org/outoforder | node scripts/release-check.mjs
+          }
+          action=$(check)
+          if [[ "$action" == publish ]]; then
             npm publish ./release.tgz --ignore-scripts --access public --tag "$CHANNEL" --provenance
+            action=$(check)
           fi
-      - name: Push verified image and advance channel last
+          test "$action" = verified
+  image:
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      CHANNEL: ${{ needs.verify.outputs.channel }}
+      OWNER: ${{ vars.NPM_OWNER }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: distribution
+      - name: Verify published package and tested image
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          state=$(curl -fsS --retry 3 https://registry.npmjs.org/outoforder | node scripts/release-check.mjs)
+          test "$state" = verified
+          docker load -i image.tar.gz
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' outoforder:test)" = "$GITHUB_SHA"
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' outoforder:test)" = "$VERSION"
+      - name: Publish immutable references before advancing the channel
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for tag in "sha-$GITHUB_SHA" "$VERSION" "$CHANNEL"; do
-            docker tag outoforder:test "$IMAGE:$tag"
-            docker push "$IMAGE:$tag"
-          done
+          bash scripts/publish-image.sh
   release:
-    needs: [verify, publish]
+    needs: [verify, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -21,3 +21,5 @@ export function projectJourneys(rows?: NonNullable<import('./report').Report['de
   mapping?: Record<string,string>; detail?: Detail;
 };
 export function contextText(value: string): string;
+
+export function priorities(evidence: Evidence): { reference: string; category: string; basis: string }[];

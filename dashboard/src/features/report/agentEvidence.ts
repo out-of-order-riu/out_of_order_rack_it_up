@@ -1,4 +1,4 @@
-import { severities, type CoverageSummary, type Finding, type Report } from './report.ts';
+import { findingGuidance, severities, type CoverageSummary, type Finding, type Report } from './report.ts';
 
 /**
  * The dashboard already uses this rough estimate for AI insight context. Keep the
@@ -287,6 +287,7 @@ function compactFinding(finding: Finding, sources: string[]) {
     reference,
     id: text(finding.id, limits.findings) ?? 'unknown',
     classification: finding.classification,
+    ...findingGuidance(finding),
     severity: finding.severity ?? 'unscored',
     type: text(finding.type, 100) ?? 'unknown',
     summary: text(finding.summary, limits.summary) ?? 'Untitled finding',
@@ -447,6 +448,8 @@ function renderMarkdown(document: AgentDocument) {
       add(`- Reference: ${inline(finding.reference)}`);
       add(`- Classification: ${finding.classification}; severity: ${finding.severity}; type: ${finding.type}`);
       add(`- Reproduction: ${finding.reproductions ? `${finding.reproductions.passed}/${finding.reproductions.total}` : 'unavailable'}`);
+      add('- Rule expectation: ' + (finding.expectation ?? 'No reviewed description available. Confirm intended behavior with the application owner.'));
+      add('- Investigation: ' + finding.nextStep);
       if (finding.rules.length) add(`- Rules: ${finding.rules.map(inline).join(', ')}`);
       if (finding.journey) {
         add(`- Journey: ${finding.journey.name ? inline(finding.journey.name) : 'unnamed'}${finding.journey.pageUrl ? ` at ${inline(finding.journey.pageUrl)}` : ''}`);

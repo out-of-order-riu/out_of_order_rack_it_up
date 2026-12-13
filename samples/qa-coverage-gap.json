@@ -1,0 +1,12 @@
+{
+  "findings": [],
+  "coverage": {
+    "journeys": [
+      {
+        "journeyId": "local-only",
+        "disposition": "no-correctness-checks",
+        "completedComparisons": 0
+      }
+    ]
+  }
+}

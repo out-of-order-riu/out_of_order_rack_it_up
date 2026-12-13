@@ -1,3 +1,4 @@
+import gapReport from '../../samples/qa-coverage-gap.json' with { type: 'json' };
 import { normalizeReport } from '../src/features/report/report.ts';
 import { buildAgentEvidence } from '../src/features/report/agentEvidence.ts';
 import { advisorEvidence, projectJourneys } from '../src/features/report/advisorEvidence.mjs';
@@ -13,7 +14,7 @@ export function fromReport(value) {
 const example = disposition => fromReport({
   findings: [], coverage: { journeys: [{ journeyId: 'local-only', disposition, completedComparisons: 0 }] },
 });
-const missing = example('no-correctness-checks');
+const missing = fromReport(gapReport);
 export const plannerCases = {
   missing,
   baseline: example('baseline-unusable'),

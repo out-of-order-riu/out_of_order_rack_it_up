@@ -661,3 +661,21 @@ export async function openReport(files: readonly File[]) {
   }
   return { ...report, images };
 }
+
+// Interpret only reviewed rule IDs. A baseline alone cannot establish intent.
+export function findingGuidance(finding: Finding) {
+  const expectations = new Map([
+    ['mutation-idempotency-isolated-backend', 'Repeating the same action should not create duplicate persisted records.'],
+    ['ui-recovery-on-http-failure', 'The page should recover from a failed request instead of staying busy.'],
+    ['input-output-binding:demo-shop-search-results', 'Search results should match the latest query.'],
+    ['demo-search-latest-query', 'Search results should match the latest query.'],
+  ]);
+  const known = finding.rules.flatMap(rule => expectations.get(rule) ?? []);
+  const expectation = [...new Set(known)].join(' ') || null;
+  const nextStep = finding.classification === 'confirmed'
+    ? 'The report records a rule violation. Check the original evidence and independently reproduce it before attributing a cause or verifying a fix.'
+    : finding.classification === 'suspected'
+      ? 'A difference alone cannot establish a defect. Confirm the intended visible result and compare it with the recorded behavior.'
+      : 'Classification is unavailable. Review the original verdict and rule evidence before drawing conclusions.';
+  return { expectation, nextStep };
+}

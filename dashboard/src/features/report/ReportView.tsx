@@ -89,6 +89,8 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
           {row.stop && ' · stopped by '+row.stop}
         </li>)}</ul>
       </details>}
+      {!a11yOnly && detection && (!!detection.diagnostics.inconclusive || detection.outcomes?.some(row => row.comparisonInconclusive) || detection.workflow?.reliability?.status === 'inconclusive') &&
+        <p><strong>Inconclusive comparison</strong> · At least one comparison could not establish an outcome. Check the baseline, inputs and request eligibility before retrying. Leave unsupported steps for manual review.</p>}
       {detection?.workflow?.source !== 'developer-supplied' && !a11yOnly && <p className="muted">Mode · {assistanceText[report.assistance]}</p>}
       {exploration && <p className="muted">
         Discovery · {exploration.discovery} · Explored <time dateTime={exploration.exploredAt}>{exploration.exploredAt}</time> · {exploration.actions} actions · {exploration.asyncActions} async
@@ -123,9 +125,6 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
         {v.count > v.targets.length && <p>Showing the first 20 elements.</p>}
       </details>)}
     </section>}
-    <AgentExport evidence={evidence} />
-    <AiInsights report={report} open={open} />
-    <Advisor report={report} json={evidence.json} />
     <section aria-labelledby="confirmed">
       <h2 id="confirmed">Confirmed bugs <span className="total">{confirmed.length}</span></h2>
       {detection && <ul className="counts" aria-label="Severity counts">
@@ -143,6 +142,9 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
     </section>
     <ReviewSection label="Suspected divergences" findings={suspected} open={open} />
     <ReviewSection label="Unclassified findings" findings={unclassified} open={open} />
+    <AgentExport evidence={evidence} />
+    <AiInsights report={report} open={open} />
+    <Advisor report={report} json={evidence.json} />
   </>;
 }
 
