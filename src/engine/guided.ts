@@ -47,9 +47,13 @@ export function parseGuided(pageUrl: string, raw: string) {
   const paired = !!parsed && typeof parsed === 'object' && 'previousText' in parsed;
   // Opt-in contract: the fixture's search input lives in a same-origin GET form. See runner for the exact limits.
   const searchForm = !!parsed && typeof parsed === 'object' && 'readOnlySearchForm' in parsed;
-  const spec = record(parsed, [...(paired ? ['steps','expect','previousText'] : ['steps','expect']), ...(searchForm ? ['readOnlySearchForm'] : [])]);
+  const reviewed = !!parsed && typeof parsed === 'object' && 'reviewed' in parsed;
+  const spec = record(parsed, [...(reviewed ? ['reviewed'] : []), ...(paired ? ['steps','expect','previousText'] : ['steps','expect']), ...(searchForm ? ['readOnlySearchForm'] : [])]);
+  check(!reviewed || spec.reviewed === true, 'Review attestation must be true when present');
   check(!searchForm || spec.readOnlySearchForm === true, 'readOnlySearchForm must be true when present');
-  check(Array.isArray(spec.steps) && spec.steps.length >= 1 && spec.steps.length <= 8, 'Expected 1–8 steps');
+  const visibleOnly = !!spec.expect && typeof spec.expect === 'object' && 'visibleOnly' in spec.expect;
+  check(!visibleOnly || !paired, 'Paired outcomes require GET evidence');
+  check(Array.isArray(spec.steps) && spec.steps.length >= (visibleOnly ? 0 : 1) && spec.steps.length <= 8, 'Expected 1–8 steps');
   const steps: JourneyStep[] = spec.steps.map((item: unknown, i) => {
     const input = !!item && typeof item === 'object' && 'action' in item && item.action === 'input';
     const key = item && typeof item === 'object' && 'dataId' in item ? 'dataId'
@@ -62,8 +66,12 @@ export function parseGuided(pageUrl: string, raw: string) {
   const key = spec.expect && typeof spec.expect === 'object' ? ('dialogClass' in spec.expect ? 'dialogClass' : 'class' in spec.expect ? 'class' : 'id') : 'id';
   // No id or class declared: find the result by its exact visible text (it must match exactly one visible element).
   const byText = !!spec.expect && typeof spec.expect === 'object' && !['id','class','dialogClass'].some(k => k in (spec.expect as object));
-  const expect = record(spec.expect, byText ? ['path','text'] : ['path',key,'text']);
-  check(typeof expect.path === 'string' && /^\/[A-Za-z0-9_-][A-Za-z0-9_/-]{0,127}$/.test(expect.path),
+  const additional = !!spec.expect && typeof spec.expect === 'object' && 'alsoText' in spec.expect;
+  check(!additional || !paired, 'Paired checks require a single output');
+  const expect = record(spec.expect, [visibleOnly ? 'visibleOnly' : 'path', ...(byText ? [] : [key]), 'text', ...(additional ? ['alsoText'] : [])]);
+  check(!visibleOnly || expect.visibleOnly === true, 'Visible-only checks require explicit opt-in');
+  const path = visibleOnly ? '' : expect.path;
+  check(typeof path === 'string' && (visibleOnly || /^\/[A-Za-z0-9_-][A-Za-z0-9_/-]{0,127}$/.test(path)),
     'Expected local GET path');
   if (paired) {
     const prior = steps.at(-2);
@@ -73,7 +81,10 @@ export function parseGuided(pageUrl: string, raw: string) {
   }
   const journey: Journey = {id:'guided-qa', name:'Developer-supplied baseline', pageUrl,
     steps, template:'failure', priority:1};
-  return {journey, outcome:{...(paired ? {previousText:text(spec.previousText)} : {}),path:expect.path, selector:byText ? textLocator(expect.text) : locator(expect), text:text(expect.text),
+  return {journey, ...(reviewed ? {reviewed:true} : {}), outcome:{...(paired ? {previousText:text(spec.previousText)} : {}),path,
+    ...(visibleOnly ? {visibleOnly:true} : {}),
+    ...(additional ? {also:{selector:textLocator(expect.alsoText),text:text(expect.alsoText)}} : {}),
+    selector:byText ? textLocator(expect.text) : locator(expect), text:text(expect.text),
     ...(searchForm ? {readOnlySearchForm:true} : {})}};
 }
 
@@ -86,10 +97,23 @@ export function guidedEvidence(run: Pick<RunResult,'execution'|'screenshotPath'|
   const matched = events.length === 1 && event?.stepIndex === index && event.completed &&
     event.status !== undefined && event.status >= 200 && event.status < 300 &&
     event.index >= Number(meta?.diagnostics?.targetStart);
+  const visible = plan.outcome.visibleOnly === true;
+  const detail = meta?.diagnostics?.diagnostic;
   const reason = !meta?.replayCompleted || meta.status !== 'ok' ? 'replay-failed'
-    : !matched ? 'request-missing-or-ambiguous'
-    : meta.diagnostics?.changed !== true ? 'outcome-not-observed' : 'observed';
-  return {reason, previousObserved:meta?.diagnostics?.previousObserved,
+    : !visible && !matched ? 'request-missing-or-ambiguous'
+    : meta.diagnostics?.matchedText !== true && (visible || meta.diagnostics?.changed !== true) ? 'outcome-not-observed'
+    : plan.outcome.also && meta.diagnostics.matchedAdditional !== true ? 'outcome-not-observed'
+    : index >= 0 && meta.diagnostics.changed !== true ? 'outcome-not-observed' : 'observed';
+  return {reason, matchedText:meta?.diagnostics?.matchedText, matchedAdditional:meta?.diagnostics?.matchedAdditional,
+    diagnostic:meta?.failureReason?.includes('Outcome already present') ? 'expected-text-already-present'
+      : meta?.failureReason?.includes('Ambiguous initial result') ? 'ambiguous-initial-result'
+      : meta?.failureReason?.includes('strict mode violation') ? 'ambiguous-control'
+      : meta?.failureReason?.includes('waitForLoadState') ? 'page-did-not-settle'
+      : meta?.failureReason?.includes('waitFor: Timeout') ? 'control-not-visible'
+      : meta?.failureReason?.includes('Page redirected') ? 'page-redirected-check-session'
+      : meta?.failureReason?.includes('Page load failed') ? 'page-load-failed'
+      : typeof detail === 'string' ? detail : undefined,
+    previousObserved:meta?.diagnostics?.previousObserved,
     blockedMutation:!!meta?.diagnostics?.blockedUnauthorizedMutation, replay: meta?.replayCompleted === true, step: meta?.diagnostics?.step,
     status: meta?.status, requestStatus:event?.status, requestStep:event?.stepIndex,
     changed:meta?.diagnostics?.changed === true, screenshot: run.screenshotPath, requestCount:events.length};

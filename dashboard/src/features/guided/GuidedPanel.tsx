@@ -41,7 +41,7 @@ export function GuidedPanel({ session, busy, onRun }: {
     </form>
     <label className="acknowledge"><input type="checkbox" checked={authorized} disabled={session.scanning} onChange={event => setAuthorized(event.target.checked)} />
       I am authorized to run guided QA against this disposable local fixture.</label>
-    <p id="guided-status" className="muted scan-note">Guided QA uses only the fixed local workflow presets above. It cannot run scripts, shell commands, custom files, remote targets, or mutation flags. Standard scan restrictions still apply.</p>
+    <p id="guided-status" className="muted scan-note">This panel uses fixed presets. Review discovered checks in a scan report. It cannot run scripts, shell commands, custom files, remote targets, or mutation flags. Standard scan restrictions still apply.</p>
     <ScanProgress label="Guided QA" session={session} />
   </section>;
 }

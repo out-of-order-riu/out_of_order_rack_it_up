@@ -1,6 +1,6 @@
 ﻿import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
@@ -281,7 +281,7 @@ test('renders the real checkout findings array and then a legacy sample', { skip
   await withPage(async page => {
     const findingsPath = paths(checkoutRun, 'findings.json')[0];
     const findings = JSON.parse(await readFile(findingsPath, 'utf8'));
-    const screenshotPath = resolve('..', findings[0].screenshots.baseline);
+    const screenshotPath = resolve(checkoutRun, 'screenshots', basename(findings[0].screenshots.baseline));
     await importFiles(page, [findingsPath, screenshotPath]);
     await page.getByRole('heading', { name: 'Confirmed bugs 1' }).waitFor();
     assert.equal(await page.getByText(findings[0].journey.pageUrl, { exact: true }).first().isVisible(), true);

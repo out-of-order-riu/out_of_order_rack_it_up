@@ -19,7 +19,7 @@ export type Accessibility = {
   incompleteRules?: string[];
   inapplicable?: number;
   /** Why an inconclusive audit has no result. */
-  reason?: 'navigation-failed' | 'not-html' | 'axe-failed';
+  reason?: 'navigation-failed' | 'page-redirected' | 'not-html' | 'axe-failed';
 };
 
 export type ModuleStatus = 'completed' | 'partial' | 'unsupported' | 'inconclusive' | 'failed' | 'not-requested';
@@ -93,6 +93,8 @@ export async function auditUrl(browser: Browser, url: string, origin: string, st
     if (!response?.ok()) return {...pendingAudit(), scope:'page-load', reason:'navigation-failed'};
     if (!/html/i.test(response.headers()['content-type'] ?? '')) return {...pendingAudit(), scope:'page-load', reason:'not-html'};
     await settle(page);
+    // A login or other redirected document is not evidence about the requested page.
+    if (page.url() !== new URL(url).href) return {...pendingAudit(),scope:'page-load',reason:'page-redirected'};
     return await auditPage(page, 'page-load');
   } finally { await context.close().catch(() => undefined); }
 }

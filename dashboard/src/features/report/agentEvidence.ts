@@ -256,6 +256,9 @@ function workflow(report: Report) {
   return {
     source: value.source,
     message: text(value.message, 900) ?? '',
+    ...(value.source === 'developer-supplied' && value.assertion ? {
+      assertion: {kind:value.assertion.kind, reviewed:value.assertion.reviewed ?? null, verified:value.verified, requiredTexts:value.assertion.also ? 2 : 1},
+    } : {}),
     ...(value.reliability ? {
       reliability: {
         status: value.reliability.status,
@@ -359,6 +362,9 @@ function agentDocument(report: Report, original: { characters: number; tokens: n
       exploredAt: report.exploration.exploredAt,
       actions: report.exploration.actions,
       asyncActions: report.exploration.asyncActions,
+      discovery: report.exploration.discovery,
+      functionalCandidates: report.exploration.review.candidates ?? null,
+      singleGetCandidates: report.exploration.review.getCandidates ?? null,
     } : null,
     findings: findings.map(finding => compactFinding(finding, report.sources)),
     evidenceReferences: [
@@ -407,6 +413,8 @@ function renderMarkdown(document: AgentDocument) {
 
   add('## Coverage and limitations');
   bullets(document.testing.coverage.limitations);
+  if (document.exploration) add(`- Functional candidates: ${document.exploration.functionalCandidates ?? 'unknown'} · single GET candidates: ${document.exploration.singleGetCandidates ?? 'unknown'}`);
+  if (document.testing.workflow?.assertion) add(`- Functional check (${document.testing.workflow.assertion.kind}): ${document.testing.workflow.assertion.verified ? 'verified' : 'unverified'}`);
   if (document.testing.workflow) add(`- Workflow: ${inline(document.testing.workflow.message)}`);
   if (document.testing.diagnostics.reason) add(`- Diagnostic run limit: ${inline(document.testing.diagnostics.reason)}`);
   add('');

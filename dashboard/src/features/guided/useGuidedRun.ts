@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { openReport, type Report } from '../report/report';
+import type { Review } from './ReviewChecks';
 import type { GuidedPresetId } from './presets';
 
 export type GuidedSession = { state: string; diagnostics: string; error: string; scanning: boolean };
@@ -24,7 +25,7 @@ export function useGuidedRun(onReport: (report: Report) => void) {
   const [session, setSession] = useState<GuidedSession>(initial);
   const active = useRef(false);
 
-  async function start(target: string, authorized: boolean, preset: GuidedPresetId) {
+  async function start(target: string, authorized: boolean, preset: GuidedPresetId | 'reviewed', review?:Review) {
     if (active.current) return;
     active.current = true;
     setSession({ state: 'queued', diagnostics: '', error: '', scanning: true });
@@ -32,7 +33,7 @@ export function useGuidedRun(onReport: (report: Report) => void) {
       const started = await fetch('/api/guided-runs', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ target, authorized, preset }),
+        body: JSON.stringify({ target, authorized, preset, review }),
       });
       const initialJob = await started.json();
       if (!started.ok) throw new Error(initialJob.error || 'Could not start guided QA.');

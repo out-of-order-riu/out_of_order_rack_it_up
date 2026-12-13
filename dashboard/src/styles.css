@@ -206,3 +206,7 @@ pre { margin: .4rem 0 0; white-space: pre-wrap; background: #101214; border: 1px
 .planner textarea { display: block; width: 100%; margin-top: .5rem; padding: .75rem; font: inherit; resize: vertical; }
 .planner pre { white-space: pre-wrap; max-height: 18rem; overflow: auto; }
 .planner input[type=checkbox] { width: auto; }
+.review { overflow-wrap: anywhere; }
+.review fieldset { border: 0; padding: 0; margin: 1rem 0; min-width: 0; }
+.review input[type=text] { display: block; width: 100%; margin-top: .4rem; padding: .6rem; }
+.review button { margin-top: 1rem; }

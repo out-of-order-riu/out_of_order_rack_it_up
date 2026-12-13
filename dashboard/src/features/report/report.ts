@@ -1,5 +1,6 @@
 ﻿type Fields = Record<string, unknown>;
 type Reader<T> = (value: unknown, path: string) => T;
+import { proposals } from './proposals.ts';
 import { scoreSeverity, severities } from './severity.ts';
 export { severities, scoreSeverity } from './severity.ts';
 
@@ -272,13 +273,28 @@ function workflowSummary(value: unknown, path: string) {
     if (observed || data.evaluation !== 'inconclusive' || data.reason !== 'no-declared-outcome') invalid(path, 'automatic workflow diagnostics');
     return { source, reliability:undefined, shots:[] as string[], message: `Automatic · ${discovered} interactions discovered · ${attempted} journeys attempted · ${replays} baseline replays completed. Workflow evaluation inconclusive. No explicit outcome supplied.` };
   }
+  const assertion = field(data,'assertion',path,(value,p)=>{
+    const spec = object(value,p);
+    const kind = choice('get','page','transition')(spec.kind,p);
+    if (kind !== 'get' && (spec.path !== undefined || data.reliability !== undefined)) invalid(p,'functional-only evidence');
+    return {kind, reviewed:field(spec,'reviewed',p,boolean), expected:requiredText(spec.expected,p), also:field(spec,'also',p,requiredText),
+      path:kind === 'get' ? requiredText(spec.path,p) : undefined};
+  });
   const checks = list((entry,p) => {
     const check = object(entry,p);
     const reason = choice('observed','replay-failed','request-missing-or-ambiguous','outcome-not-observed')(check.reason,p);
     const replay = boolean(check.replay,p);
-    if (reason === 'observed' && (!replay || check.status !== 'ok' || check.requestCount !== 1 ||
-        check.changed !== true || count(check.requestStatus,p) < 200 || count(check.requestStatus,p) >= 300 ||
-        count(check.requestStep,p) + 1 !== check.step)) invalid(p,'successful baseline evidence');
+    if (reason === 'observed') {
+      if (!replay || check.status !== 'ok' || check.blockedMutation === true ||
+          (assertion && (check.matchedText !== true || (assertion.also && check.matchedAdditional !== true))))
+        invalid(p,'successful baseline evidence');
+      if (assertion?.kind === 'page') {
+        if (check.changed !== false || check.step !== undefined) invalid(p,'page observation');
+      } else if (check.changed !== true || !count(check.step,p)) invalid(p,'changed outcome');
+      if ((!assertion || assertion.kind === 'get') && (check.requestCount !== 1 ||
+          count(check.requestStatus,p) < 200 || count(check.requestStatus,p) >= 300 ||
+          count(check.requestStep,p) + 1 !== check.step)) invalid(p,'successful baseline evidence');
+    }
     return {reason, replay, step:field(check,'step',p,count),
       previous:field(check,'previousObserved',p,boolean),
       blocked:field(check,'blockedMutation',p,boolean), screenshot:field(check,'screenshot',p,string)};
@@ -353,7 +369,7 @@ function workflowSummary(value: unknown, path: string) {
       reliability.comparisons+(reliability.comparisons===1?' comparison · ':' comparisons · ')+reliability.trials.filter(t=>t.applied).length+' applied attempts'+
       (reliability.ineligible?' · target ineligible':'')
     : result+'. No fault injection.');
-  return {source, message, shots, reliability};
+  return {source, message, shots, reliability, assertion, verified:observed===3};
 }
 
 
@@ -384,7 +400,7 @@ function readAccessibility(value: unknown, path: string) {
   const passed = field(audit,'passed',path,ruleList);
   const incompleteRules = field(audit,'incompleteRules',path,ruleList);
   const inapplicable = field(audit,'inapplicable',path,count);
-  const reason = field(audit,'reason',path,choice('navigation-failed','not-html','axe-failed'));
+  const reason = field(audit,'reason',path,choice('navigation-failed','page-redirected','not-html','axe-failed'));
   if ((status === 'inconclusive' && violations.length) || incomplete > rules.length ||
       new Set(violations.map(v=>v.id)).size !== violations.length ||
       [passed,incompleteRules].some(ids => ids && (new Set(ids).size !== ids.length || ids.some(id => !rules.includes(id)))) ||
@@ -474,13 +490,17 @@ function exploration(input: Fields, path: string) {
   const baseUrl = httpUrl(input.baseUrl, `${path}.baseUrl`);
   const actions = list((value, entryPath) => {
     const action = object(value, entryPath);
-    return boolean(action.async, `${entryPath}.async`);
+    boolean(action.async, `${entryPath}.async`);
+    return action;
   })(input.actions, `${path}.actions`);
   return {
     baseUrl,
     exploredAt: timestamp(input.exploredAt, `${path}.exploredAt`),
     actions: actions.length,
-    asyncActions: actions.filter(Boolean).length,
+    asyncActions: actions.filter(action=>action.async).length,
+    review: proposals(baseUrl, actions, input.pages),
+    discovery: !Array.isArray(input.pages) ? 'unknown' : input.loadedPages === 0 ? 'failed · no page loaded'
+      : input.failedPages || input.truncated ? 'partial · page failures or scan limit reached' : 'completed within configured depth',
   };
 }
 

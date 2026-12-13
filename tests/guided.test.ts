@@ -79,3 +79,17 @@ test('the expected result can be found by its exact visible text, never by an un
     expect(() => parseGuided(url,JSON.stringify({...input,expect:{path:'/done',text}}))).toThrow();
   expect(() => parseGuided(url,JSON.stringify({...input,expect:{path:'/done',text:'x',extra:1}}))).toThrow();
 });
+
+test('functional assertions require explicit scope, exact text and every declared result', () => {
+  const visible = {visibleOnly:true,text:'Ready',alsoText:'Ocean'};
+  const plan = parseGuided(url,JSON.stringify({steps:[],expect:visible}));
+  const run = (additional:boolean) => guidedEvidence({screenshotPath:'',requestTimeline:[],
+    execution:{status:'ok',replayCompleted:true,perturbationApplied:false,
+      diagnostics:{matchedText:true,matchedAdditional:additional,changed:false}}},plan);
+  expect(run(true).reason).toBe('observed');
+  expect(run(false).reason).toBe('outcome-not-observed');
+  for (const declaration of [{...visible,visibleOnly:false},{...visible,path:'/api'}, {text:'Ready'},
+    {...visible,alsoText:'" >> css=*'}]) {
+    expect(()=>parseGuided(url,JSON.stringify({steps:[],expect:declaration}))).toThrow();
+  }
+});
