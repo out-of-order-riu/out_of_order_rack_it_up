@@ -15,6 +15,12 @@ test('agent export preserves classifications, reproductions, observed behavior a
 
   const checkout = data.findings.find(finding => finding.id === 'checkout');
   assert.ok(checkout);
+  assert.equal(checkout.expectation, 'Repeating the same action should not create duplicate persisted records.');
+  assert.match(checkout.nextStep, /independently reproduce/);
+  assert.match(evidence.markdown, /Rule expectation: Repeating the same action/);
+  assert.equal(data.findings.find(f => f.id === 'estimate').expectation, null);
+  assert.match(data.findings.find(f => f.id === 'estimate').nextStep, /difference alone/);
+  assert.match(data.findings.find(f => f.id === 'legacy').nextStep, /unavailable/);
   assert.equal(checkout.reference, 'finding:checkout');
   assert.equal(checkout.classification, 'confirmed');
   assert.equal(checkout.severity, 'Critical');

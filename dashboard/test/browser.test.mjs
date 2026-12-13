@@ -34,6 +34,7 @@ test('opens the saved real checkout report and screenshots offline', async () =>
     await page.getByText('Verified via local development host').waitFor();
     await page.getByRole('button', { name: /duplicate|checkout|order/i }).first().click();
     assert.equal(await page.getByText('3/3 reproduced').isVisible(), true);
+    assert.equal(await page.getByText(/Repeating the same action should not create duplicate persisted records/).isVisible(), true);
     await page.getByRole('img', { name: 'baseline screenshot evidence' }).waitFor();
     await page.getByRole('img', { name: 'failing screenshot evidence' }).waitFor();
     const download = page.waitForEvent('download');
@@ -493,7 +494,9 @@ test('planner isolates local IDs, previews consent, exports review and calls onc
     assert.match(await preview.textContent(),/latest query/);
     const analyze = panel.getByRole('button',{name:'Analyze Coverage'});
     await analyze.click();
+    assert.equal(await panel.getByText('Local priorities').isVisible(), true);
     await panel.getByLabel('Reviewed').check();
+    assert.equal(await panel.getByText(/1 of 1 reviewed/).isVisible(), true);
     await panel.getByText('Copy QA Plan').click();
     await panel.getByText('QA plan copied.').waitFor();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -558,5 +561,18 @@ test('planner keeps request-specific manual guidance when AI advice is rejected'
     assert.match(await panel.innerText(), /J1 · no-request-pair.*two comparable requests/);
     assert.match(await panel.innerText(), /J2 · nonrecurring-request.*same requests recur/);
     assert.equal(await panel.getByText('Download QA Plan').count(), 0);
+  });
+});
+
+test('judge sample exposes the local gap before consent without sending evidence', async () => {
+  await withPage(async page => {
+    let sent = 0;
+    await page.route('**/api/adaption/coverage', route => { sent++; return route.abort(); });
+    const sample = await readFile(new URL('../../samples/qa-coverage-gap.json', import.meta.url));
+    await importFiles(page, [{ name: 'qa-coverage-gap.json', mimeType: 'application/json', buffer: sample }]);
+    const panel = page.locator('.planner');
+    await panel.getByText('Define the expected result').waitFor({ timeout: 5000 });
+    assert.match(await panel.innerText(), /J1 · no-correctness-checks/);
+    assert.equal(sent, 0);
   });
 });

@@ -1,4 +1,4 @@
-import { advisorEvidence, contextText } from '../src/features/report/advisorEvidence.mjs';
+import { advisorEvidence, contextText, priorities } from '../src/features/report/advisorEvidence.mjs';
 
 const failure = (status, message) => Object.assign(new Error(message), { status });
 
@@ -35,56 +35,7 @@ For verify-fix compare a candidate fix to intended baseline behavior. For extend
 For manual-only stay within manual review and never imply engine support. For accessibility focus only on accessible names, keyboard or labels.
 Never discuss unrequested modules. Use only proposed behavior. No Markdown.`;
 
-export function priorities(t) {
-  const items = [];
-  function add(reference, category, basis) {
-    if (!items.some(item => item.category === category)) items.push({ reference, category, basis });
-  }
-  const rel = t.modules?.reliability.status;
-  const functional = t.modules?.workflow.status;
-  const audit = t.modules?.accessibility.status;
-  if (rel !== 'not-requested') {
-    if (t.counts.confirmed) add('testing.counts','verify-fix','Confirmed reliability findings: ' + t.counts.confirmed);
-    if (rel === 'unsupported') add('testing.modules.reliability','manual-only','Reliability unsupported');
-    else {
-      const rows = t.detail?.samples ?? [];
-      // A missing comparison can be an eligibility issue even with a defined outcome.
-      // Keep safety exclusions manual and prioritize specific blockers before generic gaps.
-      const blocker = row => row.disposition !== 'unsafe' && !!row.eligibilityIssue;
-      const ordered = [...rows.filter(blocker), ...rows.filter(row => !blocker(row))];
-      for (const row of ordered) {
-        const basis = [row.disposition,row.baselineIssue,row.eligibilityIssue,row.stop].filter(Boolean).join(' · ');
-        const category = blocker(row) ? row.eligibilityIssue : {
-          'no-correctness-checks': 'expected-behavior', 'baseline-unusable': 'repeatable-baseline',
-          unsafe: 'manual-only', partial: 'repeatable-baseline', 'not-started': 'expected-behavior',
-        }[row.disposition];
-        if (category) add(row.reference, category, basis);
-      }
-      if (t.workflow?.reliability.status === 'inconclusive')
-        add('testing.workflow','repeatable-baseline','Inconclusive reliability comparison');
-      if (t.coverage.excludedActions || t.diagnostics.skippedUnsafe)
-        add(t.coverage.excludedActions ? 'testing.coverage' : 'testing.diagnostics','manual-only','Excluded or safety-skipped operations');
-      if (['failed','inconclusive','partial'].includes(rel) && !items.length)
-        add('testing.modules.reliability','repeatable-baseline','Reliability ' + rel);
-    }
-  }
-  if (functional === 'unsupported') add('testing.modules.workflow','manual-only','Functional workflow unsupported');
-  else if (['failed','partial','inconclusive'].includes(functional))
-    add('testing.modules.workflow','expected-behavior','Functional workflow ' + functional);
-  const ruleDetails = (t.accessibility?.rulesWithViolations ?? []).map(rule =>
-    [rule.id, rule.impact, rule.count == null ? null : rule.count + ' affected elements'].filter(Boolean).join(' · '));
-  if ((audit && audit !== 'not-requested') || (!audit && t.accessibility))
-    add(t.accessibility ? 'testing.accessibility' : 'testing.modules.accessibility','accessibility',
-      'Accessibility ' + (audit ?? 'audit') + (t.accessibility ? ' · rules with violations: ' + t.accessibility.violatedRules : '') +
-      (ruleDetails.length ? ' · ' + ruleDetails.join(', ') : ''));
-  if (!items.length && (rel !== 'not-requested' || functional !== 'not-requested')) {
-    if (t.coverage.evaluated || functional === 'completed')
-      add(functional === 'completed' ? 'testing.modules.workflow' : 'testing.coverage','extend-coverage',
-        functional === 'completed' ? 'Functional workflow completed' : 'Evaluated journeys: ' + t.coverage.evaluated);
-    else add('testing.coverage','expected-behavior',t.coverage.known ? 'No fully evaluated journeys' : 'Coverage unknown');
-  }
-  return items.slice(0,3);
-}
+export { priorities };
 
 function requireShape(value, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||

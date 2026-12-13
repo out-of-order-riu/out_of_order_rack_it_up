@@ -41,7 +41,7 @@ export function OverviewPage({ onReport, onScan, onGuidedRun, scanSession, guide
 
   return <>
     <div className="section-heading"><span className="section-index">01</span><h2>Automatic testing</h2><span className="section-rule" /><span className="mode-tag">Discovery scan</span></div>
-    <p className="mode-intro muted">The engine explores a local target, generates journeys and evaluates its own detector checks. Use a supported demo preset when you need the reviewed search, checkout or recovery paths.</p>
+    <p className="mode-intro muted">Trying the bundled demo? Start <code>outoforder demo</code> or the Docker image. Choose the Paper &amp; Grain read-only preset and enter <code>http://127.0.0.1:5173/shop</code> to check whether results follow the latest search. Confirm permission before running because even read-only actions can change server state.</p>
     <section className="scan" aria-label="Automatic testing">
       <form onSubmit={event => { event.preventDefault(); if (!scanSession.scanning && !guidedSession.scanning && ready) onScan(target, authorized, preset, disposable); }}>
         <label htmlFor="scan-preset">Automatic preset</label>
@@ -67,12 +67,12 @@ export function OverviewPage({ onReport, onScan, onGuidedRun, scanSession, guide
       <p id="scan-status" className="muted scan-note">{preset === 'demo-disposable'
         ? 'Use /checkout on a dedicated demo. The backend is reset before each experiment.'
         : preset === 'demo-assisted'
-          ? 'Target /, /shop or /orders on Paper & Grain. Only the selected page is explored.'
-          : 'Read-only HTTP scan. GET requests may still have side effects. The local bridge must be running.'}</p>
+          ? 'Target /, /shop or /orders on Paper & Grain. Only the selected page is explored. Supplied rules describe what correct results look like.'
+          : 'Use Standard to explore a local HTTP fixture without demo rules. Review discovered actions and supply the visible result you expect where supported. GET requests may still have side effects. The local bridge must be running.'}</p>
       <ScanProgress session={scanSession} />
     </section>
     <div className="section-heading"><span className="section-index">02</span><h2>Guided QA</h2><span className="section-rule" /><span className="mode-tag guided">Developer-supplied</span></div>
-    <p className="mode-intro muted">Run one reviewed local workflow with explicit expected behavior. Guided QA is separate from automatic discovery and cannot confirm a defect unless the failure-recovery preset completes its evaluated comparison.</p>
+    <p className="mode-intro muted">Start with Orders baseline to verify normal loading. Choose Orders failure recovery to check what happens when loading fails, or Accessibility only for a separate page audit. Guided QA is separate from automatic discovery and cannot confirm a defect unless the failure-recovery preset completes its evaluated comparison.</p>
     <GuidedPanel session={guidedSession} busy={scanSession.scanning || guidedSession.scanning} onRun={onGuidedRun} />
     <div className="section-heading"><span className="section-index">03</span><h2>Open a report</h2><span className="section-rule" /></div>
     <section className={`panel import ${dragging ? 'dragging' : ''}`}

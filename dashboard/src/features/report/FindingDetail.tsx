@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Finding } from './report';
+import { findingGuidance, type Finding } from './report';
 import { FindingBadge, reproduction } from '../../components/FindingCard';
 import { RequestTimeline } from './RequestTimeline';
 import { exportRegression } from './export';
@@ -21,6 +21,7 @@ const perturbationLabels: Record<string, string> = {
 export function FindingDetail({ finding, images = {} }: { finding: Finding; images?: Record<string, string> }) {
   const { journey, perturbation, diffs, consoleErrors, pageErrors, screenshots, baselineRequests, failingRequests } = finding;
   const [broken, setBroken] = useState<Record<string, boolean>>({});
+  const { expectation, nextStep } = findingGuidance(finding);
   const regression = exportRegression(finding);
   function download() {
     if (!('source' in regression)) return;
@@ -34,13 +35,16 @@ export function FindingDetail({ finding, images = {} }: { finding: Finding; imag
   return <>
     <div className="panel detail-meta">
       <div className="tags"><FindingBadge finding={finding} /><span className="type">{finding.type}</span></div>
+      {expectation && <p><strong>Rule expectation</strong> · {expectation}</p>}
+      <p><strong>Reported behavior</strong> · {finding.summary}</p>
       <p>{reproduction(finding)}</p>
+      <p>{nextStep}</p>
       <p>Rules · {finding.rules.length ? finding.rules.join(', ') : 'Unavailable'}</p>
       {'source' in regression ? <>
         <p>Regression export · Paper &amp; Grain demo only. Run in an authorized isolated test environment.</p>
         <button type="button" onClick={download}>Download Playwright test</button>
         <details><summary>Preview generated test</summary><pre>{regression.source}</pre></details>
-      </> : <p>Regression export · Unavailable: {regression.reason}</p>}
+      </> : <p>Regression export · Unavailable: {regression.reason} Return to the report and use <strong>Export for Coding Agent</strong> to share reviewed evidence as Markdown or JSON. The export covers the whole report.</p>}
     </div>
     <div className="detail-grid">
       <section className="panel">
