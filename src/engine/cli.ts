@@ -1,3 +1,5 @@
+#!/usr/bin/env node
+import { createRequire } from 'node:module';
 import { open, mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Command } from 'commander';
@@ -13,6 +15,23 @@ import { createRunner } from './runner.js';
 import { createLimiter, initToken, isInScope, isLocalHost, loadToken, verifyTarget, writeAuditLog } from './scope.js';
 
 const program = new Command();
+const manifest = createRequire(import.meta.url)('../../package.json') as { version: string };
+program.version(manifest.version);
+for (const [command, description] of Object.entries({
+  setup: 'install Playwright Chromium headless shell',
+  dashboard: 'serve the local production dashboard',
+  demo: 'serve the dashboard and isolated Paper & Grain fixture',
+})) {
+  program.command(command).description(description).action(async () => {
+    try {
+      const runtime = new URL('../../production.mjs', import.meta.url);
+      const launcher = await import(runtime.href) as { start(name: string): Promise<unknown> };
+      await launcher.start(command);
+    } catch (error) {
+      program.error(error instanceof Error ? error.message : String(error));
+    }
+  });
+}
 program.name('outoforder').description('OutOfOrder async reliability scanner');
 
 program

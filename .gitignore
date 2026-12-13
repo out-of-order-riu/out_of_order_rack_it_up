@@ -26,3 +26,5 @@ test-results/
 test-results/
 *.tsbuildinfo
 dashboard/c3-target-proof.png
+
+/*.tgz
