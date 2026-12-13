@@ -51,6 +51,9 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
           {' · '}Functional checks verified · {detection.workflow.verified ? 1 : 0} of 1</p>}
       {detection?.workflow?.source === 'developer-supplied' && !detection.workflow.reliability &&
         <p>Only the expected behavior was checked. Reliability was not tested.</p>}
+      {detection?.workflow?.reliability?.failureCheck && <p><strong>Failure behavior</strong> · {detection.workflow.reliability.failureCheck.status === 'violated'
+        ? 'After the request failed the page showed "'+detection.workflow.reliability.failureCheck.text+'", which the check declared must not appear.'
+        : 'The page did not show "'+detection.workflow.reliability.failureCheck.text+'" after the request failed.'}</p>}
       {!!detection?.workflow?.reliability?.deliveries.length && <details className="diagnostics">
         <summary>Query delivery evidence</summary>
         <p>Response delivery times in milliseconds from each replay start. Reversed runs include confirmation attempts.</p>

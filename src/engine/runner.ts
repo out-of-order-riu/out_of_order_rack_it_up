@@ -34,7 +34,7 @@ export interface RunnerOptions {
   accessibility?: Accessibility;
   trace?: {saved:boolean};
   queryPair?: { parameter:string; epoch?:number; firstStep:number; path:string; values:[string,string] };
-  guidedOutcome?: { path:string; visibleOnly?:boolean; also?:{selector:string;text:string}; previousText?:string; selector: string; text: string; readOnlySearchForm?: boolean };
+  guidedOutcome?: { path:string; visibleOnly?:boolean; also?:{selector:string;text:string}; previousText?:string; failureNotText?:string; selector: string; text: string; readOnlySearchForm?: boolean };
   browser: Browser;
   /** Verified origin. Out-of-scope requests are blocked before reaching external origins. */
   origin: string;

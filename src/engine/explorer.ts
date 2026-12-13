@@ -103,7 +103,8 @@ function slug(s: string): string {
 
 function pageKey(url: string): string {
   const u = new URL(url);
-  u.hash = '';
+  // A '#/route' fragment is a distinct client-routed page; plain anchors stay collapsed.
+  if (!u.hash.startsWith('#/')) u.hash = '';
   return u.href;
 }
 

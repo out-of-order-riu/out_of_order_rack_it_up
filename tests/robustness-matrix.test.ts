@@ -88,12 +88,14 @@ describe('unfamiliar-app fixture matrix', () => {
   }, 120_000);
 
   it('5 loading indicator then result: a page that never recovers from a failed request is confirmed 3/3', async () => {
-    const w = { steps: [{ action: 'click', id: 'go' }], expect: { path: '/api/l', id: 'out', text: 'Loaded 3 items' } };
+    const w = { steps: [{ action: 'click', id: 'go' }], expect: { path: '/api/l', id: 'out', text: 'Loaded 3 items', failureNotText: 'Loading' } };
     const ok = await guided('loading', 'healthy', w, ['--evaluate']);
+    expect(ok.report.workflow.reliability).toMatchObject({ failureCheck: { status: 'passed' } });
     expect(ok.report.modules.workflow.status).toBe('completed');
     expect(ok.report.workflow.reliability.status).toBe('evaluated');
     expect(ok.report.findings).toHaveLength(0);
     const bad = await guided('loading', 'buggy', w, ['--evaluate']);
+    expect(bad.report.workflow.reliability).toMatchObject({ failureCheck: { status: 'violated' } });
     expect(bad.report.modules.workflow.status).toBe('completed'); // the functional module stays valid
     expect(bad.report.findings).toHaveLength(1);
     expect(bad.report.findings[0]).toMatchObject({ type: 'unhandled-failure' });

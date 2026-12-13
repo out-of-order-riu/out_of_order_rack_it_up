@@ -93,3 +93,12 @@ test('functional assertions require explicit scope, exact text and every declare
     expect(()=>parseGuided(url,JSON.stringify({steps:[],expect:declaration}))).toThrow();
   }
 });
+
+test('failureNotText is an opt-in negative expectation for GET-bound checks only', () => {
+  const url = 'http://127.0.0.1:4533/app/';
+  const base = { steps: [{ action: 'input', id: 'q', value: 'a' }] };
+  const plan = parseGuided(url, JSON.stringify({ ...base, expect: { path: '/api/x', text: 'ok', failureNotText: 'No results' } }));
+  expect(plan.outcome.failureNotText).toBe('No results');
+  expect(() => parseGuided(url, JSON.stringify({ steps: [], expect: { visibleOnly: true, text: 'ok', failureNotText: 'x' } }))).toThrow();
+  expect(parseGuided(url, JSON.stringify({ ...base, expect: { path: '/api/x', text: 'ok' } })).outcome.failureNotText).toBeUndefined();
+});

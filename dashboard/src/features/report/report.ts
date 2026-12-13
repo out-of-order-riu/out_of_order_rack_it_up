@@ -313,7 +313,7 @@ function workflowSummary(value: unknown, path: string) {
     const comparisons = count(info.comparisons,p);
     const trials = list((entry,q)=>{
       const item = object(entry,q);
-      return { applied:boolean(item.applied,q), screenshot:string(item.screenshot,q) };
+      return { status:item.status, applied:boolean(item.applied,q), screenshot:string(item.screenshot,q) };
     })(info.trials,p);
     if (status==='evaluated' && (observed!==3 || !comparisons || !trials[0]?.applied)) invalid(p,'applied fault and completed comparison');
     let summary = 'GET abort';
@@ -354,7 +354,13 @@ function workflowSummary(value: unknown, path: string) {
         (epoch===undefined?'live browser date':'repeatable browser date')+
         ' · verified reversals '+reversed.length+' · earlier result shown '+stale+' times · response order';
     }
-    return {status,comparisons,trials,summary,intermediate,deliveries,ineligible:count(info.ineligible,p)};
+    const failureCheck = info.failureCheck === undefined ? undefined : field(info,'failureCheck',p,(v,q)=>{
+      if (mode !== 'abort' || status !== 'evaluated' || trials.some(t => !t.applied || t.status !== 'ok'))
+        invalid(q,'completed GET abort evaluation');
+      const c = object(v,q);
+      return {text:field(c,'text',q,string), status:field(c,'status',q,choice('passed','violated'))};
+    });
+    return {status,comparisons,trials,summary,intermediate,deliveries,ineligible:count(info.ineligible,p),failureCheck};
   });
   const shots = checks.flatMap(c=>c.screenshot?[c.screenshot]:[]);
   reliability?.trials.forEach((trial,i)=>{

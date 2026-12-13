@@ -196,6 +196,18 @@ test('paired imports require measured overlap, intermediate evidence and a detec
     replays:3,observed:3,evaluation:'completed',reason:'observed',checks:[check,check,check],reliability},
     coverage:{journeys:[{journeyId:'guided-qa',disposition:'evaluated',completedComparisons:1}]}}).detection.workflow;
   assert.equal(imported().reliability.deliveries[3].result,'Ruby');
+  reliability.failureCheck={text:'Loading',status:'passed'};
+  reliability.trials[0].status='ok';
+  assert.throws(imported, /completed GET abort evaluation/);
+  reliability.mode='abort';
+  assert.equal(imported().reliability.failureCheck.status,'passed');
+  reliability.status='inconclusive';
+  assert.throws(imported, /completed GET abort evaluation/);
+  reliability.status='evaluated';
+  reliability.trials[0].status='replay-failed';
+  assert.throws(imported, /completed GET abort evaluation/);
+  delete reliability.failureCheck;
+  reliability.mode='reorder';
   reliability.observations[3].latestBeforeEarlier=false;
   assert.throws(imported);
   reliability.observations[3]=row(true);

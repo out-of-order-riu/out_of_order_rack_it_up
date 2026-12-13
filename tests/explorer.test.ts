@@ -24,6 +24,13 @@ afterAll(async () => {
 const find = (sel: string) => result.actions.find((a) => a.selector === sel);
 
 describe('explorer', () => {
+  it('discovers separate hash routes but collapses plain anchors', async () => {
+    const url = server.url + '/orders';
+    const r = await explore(browser, url, { maxDepth: 0, seedUrls: [url + '#details', url + '#/history'] });
+    expect(r.actions.filter(a => a.selector === '#load-orders').map(a => a.pageUrl))
+      .toEqual([url, url + '#/history']);
+  }, 60_000);
+
   it('crawls seed URLs the link graph would not reach at this depth', async () => {
     const r = await explore(browser, `${server.url}/shop`, { maxDepth: 0, seedUrls: [`${server.url}/orders`, 'https://example.com/x'] });
     expect(r.actions.some((a) => a.selector === '#load-orders')).toBe(true);
