@@ -1,8 +1,12 @@
 # OutOfOrder
 
-## Quick start after first publication
+**Reproduce timing bugs in a browser and see which application rule failed.** OutOfOrder helps frontend developers and QA engineers investigate local web apps when the same clicks sometimes produce different results.
 
-These registry commands are pending the first release. For local builds and release instructions see [Distribution](docs/distribution.md).
+Type `re`, then `react`. The notebook appears, then the older response replaces it with a desk tray. Both requests succeeded. A test that always receives them in order can miss the bug. Paper & Grain’s search rule says the results should match the latest query. OutOfOrder compares a baseline with a changed response order and records whether the violation repeats.
+
+## Quick start
+
+Use the bundled synthetic shop or [inspect a saved checkout report](dashboard/offline-demo/) without running a scan. In **Choose report files**, select the three JSON files and both screenshot PNGs. See the [three-minute walkthrough](docs/judge-demo-guide.md) and [distribution runbook](docs/distribution.md).
 
 ### Docker (Linux amd64, bundled demo)
 
@@ -18,14 +22,61 @@ Open **http://127.0.0.1:5174**. Use **http://127.0.0.1:5173/orders** as the Pape
 Prefer native npm for authorized local development fixtures. Linux needs [Chromium system libraries](docs/distribution.md).
 
 ```sh
-npm install -g outoforder@latest
+npm install -g outoforder
 outoforder setup
 outoforder demo
 ```
 
-Open the same dashboard URL. Use `outoforder dashboard` alone for an existing fixture. Stop with Ctrl+C. To update, repeat installation and setup. Dashboard reports go in `%LOCALAPPDATA%\outoforder\runs` or `~/.local/share/outoforder/runs` by default. Set `OUTOFORDER_HOME` to change the data directory.
+Setup installs and verifies the matching Chromium headless shell. Docker includes it. Open the same dashboard URL. Use `outoforder dashboard` alone for an existing fixture. Stop with Ctrl+C. To update, repeat installation and setup. Dashboard reports go in `%LOCALAPPDATA%\outoforder\runs` or `~/.local/share/outoforder/runs` by default. Set `OUTOFORDER_HOME` to change the data directory.
 
 AI is optional. Set server environment variables `GROQ_API_KEY` and optionally `GROQ_MODEL`, or both `ADAPTION_API_KEY` and `ADAPTION_MODEL`. Keep private evidence local unless you consent to sharing the projected data.
+
+For the search example, select **Paper & Grain · read-only semantic scan**, enter `http://127.0.0.1:5173/shop`, confirm authorization and choose **Run Scan**. Use only disposable local fixtures you control. Even GET requests can have side effects.
+
+## Features and evidence
+
+- Explore visible actions or replay a reviewed workflow. Functional checks, timing experiments and the six-rule accessibility audit have separate outcomes.
+- Inspect the rule, reproduction count, request timeline, screenshots and baseline differences. [This saved report](dashboard/offline-demo/detection-report.json) records duplicate persisted orders in 3/3 attempts. Compare the [baseline](dashboard/offline-demo/screenshots/journey-repeat-click-act-4-create-demo-order-baseline-1.png) and [failing screenshot](dashboard/offline-demo/screenshots/journey-repeat-click-act-4-create-demo-order-dup-1-7.png).
+- Export Markdown or JSON for developer review. Inspect the redacted text before sharing. Playwright source export requires a matching reviewed Paper & Grain search, checkout or history contract and sufficient evidence. Generating source does not execute it.
+
+## How it works and architecture
+
+The React dashboard submits an explicitly authorized job to a local Node bridge. The bridge validates scope and launches the TypeScript CLI with fixed arguments. Playwright drives Chromium. The engine records a baseline, selects supported timing changes, checks what actually happened and repeats candidate failures. The dashboard can also read saved JSON and PNG files offline.
+
+**Confirmed** means the report records a violated rule with a confirmed verdict. **Suspected** means a divergence needs review. An inconclusive comparison leaves the outcome open. Missing or unrecognized verdict evidence can remain unclassified. A baseline describes observed behavior and may itself be wrong. Check the intended result with the application owner.
+
+### AI-assisted workflow
+
+Groq can explain selected finding evidence. The Adaptive QA Planner ranks coverage gaps locally. Adaption can propose manual checks for those priorities after you request analysis. Preview the evidence, opt in separately to sharing context, review the proposed expectation and export the plan. Neither provider decides verdicts or executes checks. See the [synthetic example](docs/judge-demo-guide.md#qa-planner).
+
+### Choosing a testing approach
+
+| Approach | What it provides | Where OutOfOrder fits |
+| --- | --- | --- |
+| Playwright or Cypress | Browser automation, assertions and network interception | OutOfOrder uses Playwright and adds experiment selection, replay checks and evidence reports. |
+| Toxiproxy | Network faults between services | Browser observations connect a changed schedule to a visible application rule. |
+| Conventional end-to-end suites | Repeatable checks of specified paths | Use the report to decide which timing case to add to a maintained suite. |
+| Manual QA | Human judgment about intent and unfamiliar workflows | Review ambiguous differences and unsupported paths with the recorded evidence. |
+
+## Testing, benchmarks and limitations
+
+[RaceBench](benchmarks/racebench/runner.ts) compares confirmations against self-authored synthetic scenarios with buggy and control cases. Confirmed recall counts known buggy cases with a matching confirmation divided by known buggy cases. Suspicions do not count. The independent review reported **4/19 unassisted (21.1%) and 19/19 assisted**. These are historical review figures without a bundled run summary. The assisted track supplies scenario invariants or bindings, such as which result belongs to which query. These figures cannot estimate field accuracy.
+
+### Reproduce the control cases
+
+From a configured source checkout, run `node dashboard/test/latest-query.mjs`. This [guided synthetic test](dashboard/test/latest-query.mjs) starts its own loopback fixture and prints each run directory. Open its detection JSON to inspect the comparison.
+
+| Case | Recorded outcome in the refinement check | Interpretation |
+| --- | --- | --- |
+| Buggy | One finding, reproduced 3/3 | Reversing delivery violated the supplied latest-result expectation. |
+| Fixed | Evaluated, zero findings | The same check completed without that violation. |
+| Missing or unstable | Inconclusive, zero trials | Neither run establishes correctness. |
+
+The separate [binding integration test](tests/bindingsConfig.test.ts) distinguishes a suspected unbound search difference from a confirmed rule violation on Paper & Grain.
+
+For a paired control, repeat the same local shop check with [FIXED=1](demo-app/README.md). Check the actual response order in both runs. A missed schedule is inconclusive. No confirmed finding establishes only what was observed in scope. Future validation should freeze the rules, use independently authored held-out workflows and report misses, false alarms and inconclusive trials separately.
+
+Run `npm test -- --no-file-parallelism`, `npm --prefix dashboard test` and `npm --prefix demo-app test` after setup. Build the dashboard before `npm --prefix dashboard run test:browser`. See [Contributing](CONTRIBUTING.md) for development and review.
 
 ## Source development
 
@@ -33,7 +84,7 @@ OutOfOrder scans authorized running websites and displays the results in a local
 
 See [Blind functional acceptance](FUNCTIONAL_ACCEPTANCE.md) for discovery, reviewed read-only checks, separate reliability and accessibility outcomes, and the comparison matrix.
 
-## Journey reliability
+## Journey reliability and real-world validation
 
 - **Automatic discovery** explores visible controls. On authorized read-only IPv4 loopback fixtures, the CLI's optional `--dependent` flag also probes controls revealed by earlier actions. Discovery and successful replay alone do not confirm a defect.
 - **Guided testing** uses a developer-supplied workflow on a disposable loopback fixture with `--authorized-local-qa`. The CLI checks baseline replay first. With `--evaluate`, supported checks include request aborts and reversed search responses. The [Mealie workflow](samples/guided-mealie-search.json) declares the queries and expected results.
@@ -61,7 +112,7 @@ Accessibility does not need a guided workflow or a passing baseline. Check one a
 npx tsx src/engine/cli.ts a11y http://127.0.0.1:5173/shop --authorized-local-qa
 ```
 
-It loads the page once (read-only; out-of-scope and non-GET requests are blocked) and runs the same six bounded axe-core rules. `runs/a11y-<time>/detection-report.json` keeps axe rule IDs, impact, version, affected counts, passed and undecided rules, and a per-module outcome (`completed`, `partial`, `unsupported`, `inconclusive`, `failed` or `not-requested`). Violations are separate from async reliability findings. No AI or API key is used. In the dashboard, choose **Accessibility only** under Guided QA, or open the JSON with **Open existing report**.
+It loads the page once (read-only; out-of-scope and non-GET requests are blocked) and runs the same six bounded axe-core rules. `runs/a11y-<time>/detection-report.json` keeps axe rule IDs, impact, version, affected counts, passed and undecided rules, and a per-module outcome (`completed`, `partial`, `unsupported`, `inconclusive`, `failed` or `not-requested`). Violations are separate from async reliability findings. No AI or API key is used. In the dashboard, choose **Accessibility only** under Guided QA, or open the JSON with **Choose report files**.
 
 With `guided --axe`, a failed workflow baseline no longer skips accessibility: the page is audited on its own and the report marks that audit as an independent page load. Exit code 2 still means some module was not fully evaluated.
 
@@ -73,7 +124,7 @@ For an evaluated workflow, add `--trace` to capture the first attempted perturba
 
 ## Run the dashboard with the demo shop
 
-Use PowerShell and Node.js 22.12 or newer. From this repository root, install dependencies and build the scanner once:
+Use PowerShell and Node.js 24 or newer. From this repository root, install dependencies and build the scanner once:
 
 ```powershell
 npm.cmd ci
@@ -95,7 +146,7 @@ For manual startup, use three terminals:
 | Scan bridge | `cd dashboard` then `npm.cmd run bridge` | `http://127.0.0.1:5175/` |
 | Dashboard UI | `cd dashboard` then `npm.cmd run dev` | `http://127.0.0.1:5174/` |
 
-Run each terminal's commands from the repository root. Open the dashboard UI, enter `http://127.0.0.1:5173/orders`, confirm authorization, and select **Start scan**. You can switch to **Scan report** while it runs; the status remains visible and the report opens when complete. A scan may take several minutes. Use **Open existing report** to inspect a saved JSON report instead.
+Run each terminal's commands from the repository root. Open the dashboard UI, enter `http://127.0.0.1:5173/orders`, confirm authorization, and select **Run Scan**. You can switch to **Scan report** while it runs; the status remains visible and the report opens when complete. A scan may take several minutes. Use **Open existing report** to inspect a saved JSON report instead.
 
 If the scanner says Chromium is missing, restart the bridge after installing it with the command above. If you use a custom browser installation, set `$env:PLAYWRIGHT_BROWSERS_PATH` in the bridge terminal before `npm.cmd run bridge`.
 
@@ -107,4 +158,4 @@ See [dashboard/README.md](dashboard/README.md) for report import, regression exp
 - Paper & Grain semantic: target `/shop` or `/` for bound search, or `/orders` for failure recovery. Only the selected page is explored.
 - Paper & Grain disposable checkout: start a dedicated demo instance with `$env:DEMO_RESET='1'` in its PowerShell terminal, target `/checkout`, and explicitly confirm disposable authorization. Resets erase every demo session. Do not use this preset on shared or production data.
 
-For the React demo, set `PORT=5176` (PowerShell: `$env:PORT='5176'`) to avoid the dashboard bridge's default port 5175. C6 acceptance passed for the v0.2.0 product checkpoint; see [CHECKPOINT_V0.2.0.md](CHECKPOINT_V0.2.0.md) for the actual test matrix, skips, and limitations.
+For the React demo, set `PORT=5176` (PowerShell: `$env:PORT='5176'`) to avoid the dashboard bridge's default port 5175. C6 acceptance passed for the v0.2.0 product checkpoint; the historical test matrix was recorded in the local, untracked CHECKPOINT_V0.2.0.md.
