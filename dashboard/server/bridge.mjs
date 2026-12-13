@@ -38,11 +38,17 @@ const guidedPresets = Object.freeze({
 });
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-export function scannerEnvironment(environment = process.env, defaultExecutable = chromium.executablePath(), fallback = join(tmpdir(), 'outoforder-c0-browsers')) {
-  if ('ADAPTION_API_KEY' in environment) {
+function withoutProviderKeys(environment) {
+  if ('ADAPTION_API_KEY' in environment || 'GROQ_API_KEY' in environment) {
     environment = { ...environment };
     delete environment.ADAPTION_API_KEY;
+    delete environment.GROQ_API_KEY;
   }
+  return environment;
+}
+
+export function scannerEnvironment(environment = process.env, defaultExecutable = chromium.executablePath(), fallback = join(tmpdir(), 'outoforder-c0-browsers')) {
+  environment = withoutProviderKeys(environment);
   if (environment.PLAYWRIGHT_BROWSERS_PATH || existsSync(defaultExecutable) || !existsSync(fallback)) return environment;
   return { ...environment, PLAYWRIGHT_BROWSERS_PATH: fallback };
 }
@@ -168,9 +174,9 @@ export function guidedArgs(target, preset, authorized) {
   return ['guided', url.href, '--authorized-local-qa', '--workflow', resolve(guidedWorkflowRoot, definition.workflow), ...definition.args];
 }
 
-function guidedOutputDirectory(stdout) {
+function guidedOutputDirectory(stdout, cwd) {
   const match = /^(.+?)\s+\{/m.exec(stdout);
-  return match ? resolve(match[1].trim()) : undefined;
+  return match ? resolve(cwd, match[1].trim()) : undefined;
 }
 
 async function latestGuidedDirectory(root, since) {
@@ -244,22 +250,26 @@ async function guidedReportFiles(job) {
   return files;
 }
 
-export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spawn, timeoutMs = 8 * 60_000, outputRoot = runsRoot, cliPath = cli, storageState = process.env.OUTOFORDER_STORAGE_STATE } = {}) {
+export function createBridge({ port = 5175, host = '127.0.0.1', frontend, cwd = engineRoot, spawnScan = spawn, timeoutMs = 8 * 60_000, outputRoot = runsRoot, cliPath = cli, storageState = process.env.OUTOFORDER_STORAGE_STATE } = {}) {
   // Operator-chosen private session for authenticated fixtures; never taken from a web request.
   if (storageState && !existsSync(storageState)) throw new Error('OUTOFORDER_STORAGE_STATE file not found.');
   const sessionArgs = storageState ? ['--storage-state', resolve(storageState)] : [];
   const jobs = new Map();
   let active;
   let activeChild;
+  let closing = false;
+  // Production has already verified Playwright's configured cache at startup.
+  const childEnvironment = () => frontend ? withoutProviderKeys(process.env) : scannerEnvironment();
   const server = createServer(async (req, res) => {
     try {
       const actualPort = server.address().port;
       const hostHeader = req.headers.host;
-      const allowedHosts = new Set([`${host}:${actualPort}`, `localhost:${actualPort}`]);
-      const allowedOrigins = new Set([`http://${hostHeader}`, ...dashboardOrigins()]);
+      const allowedHosts = new Set([`${frontend ? '127.0.0.1' : host}:${actualPort}`, `localhost:${actualPort}`]);
+      const allowedOrigins = new Set([`http://${hostHeader}`, ...(frontend ? [] : dashboardOrigins())]);
       if (!allowedHosts.has(hostHeader) || (req.headers.origin && !allowedOrigins.has(req.headers.origin))) return json(res, 403, { error: 'Invalid host or origin.' });
       const url = new URL(req.url, `http://${host}:${actualPort}`);
       const path = url.pathname;
+      if (frontend && req.method === 'GET' && !path.startsWith('/api/')) return await frontend(path, res);
       if (req.method === 'POST' && (path === '/api/ai/analyze' || path === '/api/adaption/coverage')) {
         if (!allowedOrigins.has(req.headers.origin) || req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 403, { error: 'Allowed-origin JSON request required.' });
         const chunks = [];
@@ -311,7 +321,8 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
           await mkdir(directory, { recursive: true });
           await stat(cliPath);
           const args = [cliPath, 'scan', target, '--detect', '--out', directory, ...extraArgs, ...(preset === 'standard' ? sessionArgs : [])];
-          const child = spawnScan(process.execPath, args, { cwd: engineRoot, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: scannerEnvironment() });
+          if (closing) throw new Error('Dashboard is stopping.');
+          const child = spawnScan(process.execPath, args, { cwd, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: childEnvironment() });
           activeChild = child;
           job.state = 'running';
           const append = chunk => { job.diagnostics = (job.diagnostics + chunk.toString('utf8')).slice(-8192); };
@@ -380,7 +391,8 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
         try {
           await stat(cliPath);
           const args = [cliPath, ...extraArgs, ...sessionArgs];
-          const child = spawnScan(process.execPath, args, { cwd: engineRoot, shell: false, stdio: [workflowInput ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: scannerEnvironment() });
+          if (closing) throw new Error('Dashboard is stopping.');
+          const child = spawnScan(process.execPath, args, { cwd, shell: false, stdio: [workflowInput ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: childEnvironment() });
           if (workflowInput) {
             child.stdin.on('error', () => { job.inputFailed = true; });
             child.stdin.end(workflowInput);
@@ -408,7 +420,7 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
               if (job.timedOut) throw new Error('Guided QA timed out.');
               if (job.inputFailed) throw new Error('Could not send the reviewed check to the engine.');
               if (code !== 0 && code !== 2) throw new Error(guidedFailureMessage(job.diagnostics) || `Guided QA exited with code ${code}.`);
-              const directory = guidedOutputDirectory(stdout) ?? (workflowInput ? undefined : await latestGuidedDirectory(job.outputRoot, Date.parse(job.startedAt)));
+              const directory = guidedOutputDirectory(stdout, cwd) ?? (workflowInput ? undefined : await latestGuidedDirectory(job.outputRoot, Date.parse(job.startedAt)));
               if (!directory) throw new Error('Guided QA did not report an output directory.');
               job.directory = await realpath(directory);
               await guidedReportFiles(job);
@@ -436,7 +448,7 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
         const files = await reportFilesForJob();
         const references = screenshotReferences(files[0].value);
         const candidates = [`runs/${basename(job.directory)}/screenshots/${match[4]}`,
-          `${relative(engineRoot, job.directory).split(sep).join('/')}/screenshots/${match[4]}`];
+          `${relative(cwd, job.directory).split(sep).join('/')}/screenshots/${match[4]}`];
         if (!candidates.some(reference => references.has(reference))) return json(res, 404, { error: 'Screenshot is not referenced by this report.' });
         if (!inside(await realpath(join(job.directory, 'screenshots')), await realpath(job.directory))) throw new Error('Screenshot directory is outside this run.');
         const bytes = await boundedFile(join(job.directory, 'screenshots', match[4]), join(job.directory, 'screenshots'), maxPng, true);
@@ -446,7 +458,14 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
       return json(res, 404, { error: 'Not found.' });
     } catch (error) { return json(res, 500, { error: error.message || 'Bridge error.' }); }
   });
-  return { server, jobs, listen: () => new Promise(resolve => server.listen(port, host, resolve)), close: () => new Promise(resolve => {
+  return { server, jobs, listen: () => new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      server.off('error', reject);
+      resolve();
+    });
+  }), close: () => new Promise(resolve => {
+    closing = true;
     if (activeChild) stopChild(activeChild);
     server.closeAllConnections();
     server.close(resolve);

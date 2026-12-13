@@ -1,0 +1,108 @@
+name: Distribution release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: outoforder-release
+  cancel-in-progress: false
+env:
+  IMAGE: ghcr.io/out-of-order-riu/outoforder
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      channel: ${{ steps.version.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          version=$(node -p 'require("./package.json").version')
+          test "$GITHUB_REF_NAME" = "v$version"
+          test "$version" = "$(node -p 'require("./package-lock.json").packages[""].version')"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]]
+          channel=latest
+          if [[ "$version" == *-* ]]; then channel=next; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+  test:
+    needs: verify
+    uses: ./.github/workflows/functional.yml
+  publish:
+    needs: [verify, test]
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      CHANNEL: ${{ needs.verify.outputs.channel }}
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: distribution
+      - run: |
+          sha256sum -c SHA256SUMS
+          docker load -i image.tar.gz
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' outoforder:test)" = "$GITHUB_SHA"
+          npm install -g npm@latest
+      - name: Check ownership and publish or verify identical npm bytes
+        env:
+          OWNER: ${{ vars.NPM_OWNER }}
+        run: |
+          test -n "$OWNER"
+          npm owner ls outoforder | awk '{print $1}' | grep -Fx -- "$OWNER"
+          current=$(npm view outoforder dist-tags --json | jq -r --arg channel "$CHANNEL" '.[$channel] // empty')
+          if [[ "$CHANNEL" == latest ]]; then
+            test "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -1)" = "$VERSION"
+          fi
+          versions=$(npm view outoforder versions --json)
+          if jq -e --arg v "$VERSION" 'index($v) != null' <<< "$versions"; then
+            test "$(npm view "outoforder@$VERSION" dist.integrity)" = "sha512-$(openssl dgst -sha512 -binary release.tgz | openssl base64 -A)"
+            test "$current" = "$VERSION"
+          else
+            npm publish ./release.tgz --ignore-scripts --access public --tag "$CHANNEL" --provenance
+          fi
+      - name: Push verified image and advance channel last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "sha-$GITHUB_SHA" "$VERSION" "$CHANNEL"; do
+            docker tag outoforder:test "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+  release:
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          CHANNEL: ${{ needs.verify.outputs.channel }}
+        run: |
+          flags=()
+          if [[ "$CHANNEL" == next ]]; then flags+=(--prerelease); fi
+          if ! gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY"; then
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}" --notes "
+          Node 24+: npm install -g outoforder@$VERSION && outoforder setup && outoforder demo
+
+          Docker: docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data $IMAGE:$VERSION
+
+          Open http://127.0.0.1:5174 and use the isolated demo at http://127.0.0.1:5173/orders."
+          fi

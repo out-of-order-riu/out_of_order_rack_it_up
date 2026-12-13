@@ -1,5 +1,34 @@
 # OutOfOrder
 
+## Quick start after first publication
+
+These registry commands are pending the first release. For local builds and release instructions see [Distribution](docs/distribution.md).
+
+### Docker (Linux amd64, bundled demo)
+
+```sh
+docker pull ghcr.io/out-of-order-riu/outoforder:latest
+docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data ghcr.io/out-of-order-riu/outoforder:latest
+```
+
+Open **http://127.0.0.1:5174**. Use **http://127.0.0.1:5173/orders** as the Paper & Grain target in the dashboard. Container loopback stays inside Docker. Only publish the dashboard as shown. Reports persist under `/data/runs` in the volume. Press Ctrl+C to stop. Repeat both commands to update.
+
+### npm (Windows and Linux, Node.js 24+)
+
+Prefer native npm for authorized local development fixtures. Linux needs [Chromium system libraries](docs/distribution.md).
+
+```sh
+npm install -g outoforder@latest
+outoforder setup
+outoforder demo
+```
+
+Open the same dashboard URL. Use `outoforder dashboard` alone for an existing fixture. Stop with Ctrl+C. To update, repeat installation and setup. Dashboard reports go in `%LOCALAPPDATA%\outoforder\runs` or `~/.local/share/outoforder/runs` by default. Set `OUTOFORDER_HOME` to change the data directory.
+
+AI is optional. Set server environment variables `GROQ_API_KEY` and optionally `GROQ_MODEL`, or both `ADAPTION_API_KEY` and `ADAPTION_MODEL`. Keep private evidence local unless you consent to sharing the projected data.
+
+## Source development
+
 OutOfOrder scans authorized running websites and displays the results in a local dashboard. The current dashboard accepts loopback HTTP targets.
 
 See [Blind functional acceptance](FUNCTIONAL_ACCEPTANCE.md) for discovery, reviewed read-only checks, separate reliability and accessibility outcomes, and the comparison matrix.

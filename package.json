@@ -1,7 +1,7 @@
 {
-  "name": "outoforder-detection-engine",
+  "name": "outoforder",
   "version": "1.0.0",
-  "description": "OutOfOrder Member 2 Detection Engine: journey generation, dependency graphs, schedule fuzzing, noise masking, state oracle, fingerprinting, and delta-debugging minimization.",
+  "description": "OutOfOrder local web reliability scanner, report dashboard and Paper & Grain demo",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -14,13 +14,15 @@
     "test:conformance": "vitest run tests/conformance.test.ts",
     "scan": "tsx src/cli.ts",
     "benchmark": "tsx benchmarks/racebench/cli.ts",
-    "outoforder": "tsx src/engine/cli.ts"
+    "outoforder": "tsx src/engine/cli.ts",
+    "build:production": "npm run build && npm --prefix dashboard run build && npm --prefix demo-app run build",
+    "prepack": "npm run build:production"
   },
   "dependencies": {
     "@axe-core/playwright": "4.14.1",
     "cheerio": "^1.0.0",
     "commander": "^15.1.0",
-    "playwright": "^1.65.2"
+    "playwright": "1.65.2"
   },
   "devDependencies": {
     "@eslint/js": "^9.21.0",
@@ -30,5 +32,35 @@
     "typescript": "^5.8.2",
     "typescript-eslint": "^8.26.0",
     "vitest": "^3.0.8"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/out-of-order-riu/out_of_order_rack_it_up.git"
+  },
+  "bugs": "https://github.com/out-of-order-riu/out_of_order_rack_it_up/issues",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "outoforder": "dist/engine/cli.js"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "production.mjs",
+    "dashboard/dist/index.html",
+    "dashboard/dist/assets/*.js",
+    "dashboard/dist/assets/*.css",
+    "dashboard/server/bridge.mjs",
+    "dashboard/server/ai.mjs",
+    "dashboard/server/adaption.mjs",
+    "dashboard/src/features/report/advisorEvidence.mjs",
+    "demo-app/dist/server.mjs",
+    "demo-app/dist/client.js",
+    "demo-app/dist/shop.css",
+    "demo-app/outoforder.bindings.json",
+    "samples/guided-orders.json",
+    "docs/distribution.md"
+  ]
 }
