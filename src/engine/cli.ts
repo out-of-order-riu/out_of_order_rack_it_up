@@ -234,6 +234,7 @@ program.command('guided <url>')
     const raw = await readPlan(opts.workflow, 8192);
     const plan = opts.recording === undefined ? parseGuided(url, raw)
       : recordedPlan(url, await readPlan(opts.recording, 65536), raw);
+    if (plan.outcome.visibleOnly && opts.evaluate) throw new Error('Reliability requires an explicit final-step GET path');
     if ((opts.repeatableDate && !opts.latestQuery) || (opts.latestQuery && !opts.evaluate)) {
       throw new Error('Latest-query testing requires --evaluate and a paired declaration');
     }
@@ -317,7 +318,9 @@ program.command('guided <url>')
         trials, ineligible:detail?.ineligiblePerturbations ?? 0, comparisons:detail?.completedComparisons ?? 0,
         status:detail?.disposition === 'evaluated' && detail.completedComparisons > 0 ? 'evaluated':'inconclusive',
       } : undefined;
-      const workflow = {source:'developer-supplied',reliability, discovered:0, attempted:checks.length,
+      const assertion = {kind:plan.outcome.visibleOnly ? (plan.journey.steps.length ? 'transition' : 'page') : 'get',
+        expected:plan.outcome.text, also:plan.outcome.also?.text, path:plan.outcome.path || undefined};
+      const workflow = {source:'developer-supplied',assertion,reliability, discovered:0, attempted:checks.length,
         evaluation:observed === 3 ? 'completed' : 'inconclusive',
         replays:checks.filter(c=>c.replay).length, observed, reason:checks.at(-1)?.reason, checks};
       let accessibility = opts.axe ? pendingAudit() : undefined;
@@ -332,11 +335,12 @@ program.command('guided <url>')
       const modules: Modules = {
         workflow: observed === 3 ? {status:'completed'}
           : /Unsupported or unsafe guided control/.test(failure ?? '') ? {status:'unsupported',reason:'unsupported-or-unsafe-control'}
-          : checks.at(-1)?.reason === 'replay-failed' ? {status:'failed',reason:'replay-failed'}
-          : {status:'inconclusive',reason:checks.at(-1)?.reason},
+          : checks.at(-1)?.reason === 'replay-failed' ? {status:'failed',reason:String(checks.at(-1)?.diagnostic ?? 'replay-failed')}
+          : {status:'inconclusive',reason:String(checks.at(-1)?.diagnostic ?? checks.at(-1)?.reason)},
         reliability: !reliability ? {status:'not-requested'}
           : observed !== 3 ? {status:'inconclusive',reason:'workflow-baseline-incomplete'}
-          : {status:reliability.status === 'evaluated' ? 'completed' : 'inconclusive'},
+          : reliability.status === 'evaluated' ? {status:'completed'}
+          : {status:'inconclusive',reason:detail?.eligibilityIssue ?? (reliability.ineligible ? 'no-unique-eligible-target-or-order' : 'comparison-incomplete')},
         accessibility: accessibilityModule(accessibility),
       };
       await writeFile(resolve(outDir,'detection-report.json'),JSON.stringify({findings:[],...report,workflow,accessibility,modules},null,2) + '\n');

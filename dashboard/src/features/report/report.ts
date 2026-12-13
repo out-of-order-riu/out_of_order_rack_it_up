@@ -272,13 +272,28 @@ function workflowSummary(value: unknown, path: string) {
     if (observed || data.evaluation !== 'inconclusive' || data.reason !== 'no-declared-outcome') invalid(path, 'automatic workflow diagnostics');
     return { source, reliability:undefined, shots:[] as string[], message: `Automatic · ${discovered} interactions discovered · ${attempted} journeys attempted · ${replays} baseline replays completed. Workflow evaluation inconclusive. No explicit outcome supplied.` };
   }
+  const assertion = field(data,'assertion',path,(value,p)=>{
+    const spec = object(value,p);
+    const kind = choice('get','page','transition')(spec.kind,p);
+    if (kind !== 'get' && (spec.path !== undefined || data.reliability !== undefined)) invalid(p,'functional-only evidence');
+    return {kind, expected:requiredText(spec.expected,p), also:field(spec,'also',p,requiredText),
+      path:kind === 'get' ? requiredText(spec.path,p) : undefined};
+  });
   const checks = list((entry,p) => {
     const check = object(entry,p);
     const reason = choice('observed','replay-failed','request-missing-or-ambiguous','outcome-not-observed')(check.reason,p);
     const replay = boolean(check.replay,p);
-    if (reason === 'observed' && (!replay || check.status !== 'ok' || check.requestCount !== 1 ||
-        check.changed !== true || count(check.requestStatus,p) < 200 || count(check.requestStatus,p) >= 300 ||
-        count(check.requestStep,p) + 1 !== check.step)) invalid(p,'successful baseline evidence');
+    if (reason === 'observed') {
+      if (!replay || check.status !== 'ok' || check.blockedMutation === true ||
+          (assertion && (check.matchedText !== true || (assertion.also && check.matchedAdditional !== true))))
+        invalid(p,'successful baseline evidence');
+      if (assertion?.kind === 'page') {
+        if (check.changed !== false || check.step !== undefined) invalid(p,'page observation');
+      } else if (check.changed !== true || !count(check.step,p)) invalid(p,'changed outcome');
+      if ((!assertion || assertion.kind === 'get') && (check.requestCount !== 1 ||
+          count(check.requestStatus,p) < 200 || count(check.requestStatus,p) >= 300 ||
+          count(check.requestStep,p) + 1 !== check.step)) invalid(p,'successful baseline evidence');
+    }
     return {reason, replay, step:field(check,'step',p,count),
       previous:field(check,'previousObserved',p,boolean),
       blocked:field(check,'blockedMutation',p,boolean), screenshot:field(check,'screenshot',p,string)};
@@ -353,7 +368,7 @@ function workflowSummary(value: unknown, path: string) {
       reliability.comparisons+(reliability.comparisons===1?' comparison · ':' comparisons · ')+reliability.trials.filter(t=>t.applied).length+' applied attempts'+
       (reliability.ineligible?' · target ineligible':'')
     : result+'. No fault injection.');
-  return {source, message, shots, reliability};
+  return {source, message, shots, reliability, assertion, verified:observed===3};
 }
 
 

@@ -34,7 +34,7 @@ export interface RunnerOptions {
   accessibility?: Accessibility;
   trace?: {saved:boolean};
   queryPair?: { parameter:string; epoch?:number; firstStep:number; path:string; values:[string,string] };
-  guidedOutcome?: { path:string; previousText?:string; selector: string; text: string; readOnlySearchForm?: boolean };
+  guidedOutcome?: { path:string; visibleOnly?:boolean; also?:{selector:string;text:string}; previousText?:string; selector: string; text: string; readOnlySearchForm?: boolean };
   browser: Browser;
   /** Verified origin. Out-of-scope requests are blocked before reaching external origins. */
   origin: string;
@@ -319,7 +319,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
         url,
         sentAt,
         deliveredAt: sentAt,
-        stepIndex: step,
+        ...(step >= 0 ? {stepIndex: step} : {}),
         completed: false,
       };
       if (body !== null && body.length > 0) {
@@ -928,16 +928,19 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
         const body = async (): Promise<void> => {
           const steps = journey.steps;
           const outcome = options.guidedOutcome;
-          const matchesOutcome = async (expected = outcome?.text) => {
-            if (!outcome) return false;
-            const target = pg.locator(outcome.selector);
+          const matchesOutcome = async (expected = outcome?.text, selector = outcome?.selector) => {
+            if (!selector) return false;
+            const target = pg.locator(selector);
             return await target.count() === 1 && await target.isVisible() &&
               (await target.innerText({timeout:1000})).trim() === expected;
           };
+          // Bootstrap requests must never compete with the first guided action for fault targeting.
+          if (outcome) st.currentStep = -1;
           if (steps[0]?.action !== 'goto') {
-            await pg.goto(journey.pageUrl, { waitUntil: 'load', timeout: 10_000 });
+            const response = await pg.goto(journey.pageUrl, { waitUntil: 'load', timeout: 10_000 });
+            if (outcome?.visibleOnly && !steps.length && !response?.ok()) throw new Error('Page load failed');
           }
-          if (pair) {
+          if (pair || (outcome && steps.length === 1)) {
             await pg.waitForLoadState('networkidle',{timeout:3500});
           }
           let lastStepStart = 0;
@@ -1113,7 +1116,8 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               // Retry the same strict visible, unique, exact-text contract. The
               // final observation below still decides the evidence after settling.
               const { expect } = await import('playwright/test');
-              await expect.poll(async () => st.isAborted() || await matchesOutcome(),
+              await expect.poll(async () => st.isAborted() || (await matchesOutcome() &&
+                (!outcome.also || await matchesOutcome(outcome.also.text, outcome.also.selector))),
                 { timeout: 2500, intervals: [100] }).toBe(true).catch(() => undefined);
             }
             if (pair) {
@@ -1122,7 +1126,16 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               notes.latestInput = await input.inputValue({timeout:1000}) === pair.values[1];
               notes.previousVisible = await matchesOutcome(outcome.previousText);
             }
-            notes.changed = await matchesOutcome();
+            if (outcome.visibleOnly) {
+              await sleepAbortable(250,st,ctx?.signal);
+              if (!steps.length && pg.url() !== journey.pageUrl) throw new Error('Page redirected');
+            }
+            notes.matchedText = await matchesOutcome();
+            if (outcome.also) notes.matchedAdditional = await matchesOutcome(outcome.also.text, outcome.also.selector);
+            notes.changed = steps.length > 0 && notes.matchedText === true;
+            if (!notes.matchedText) notes.diagnostic = await pg.locator(outcome.selector).count() > 1
+              ? 'ambiguous-result' : 'expected-visible-text-missing-or-different';
+            else if (notes.matchedAdditional === false) notes.diagnostic = 'additional-text-missing-or-ambiguous';
           }
         };
 
