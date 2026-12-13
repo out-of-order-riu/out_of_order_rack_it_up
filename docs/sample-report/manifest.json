@@ -1,0 +1,12 @@
+{
+  "description": "Recorded OutOfOrder scan of the bundled buggy Paper & Grain demo (http://127.0.0.1:5173/shop). Open every listed file together with the dashboard's report importer.",
+  "files": [
+    "detection-report.json",
+    "scope.json",
+    "explore.json",
+    "journey-rapid-reinput-act-1-search-baseline-1.png",
+    "journey-rapid-reinput-act-1-search-reorder-1-0-7.png",
+    "journey-failure-act-1-search-baseline-8.png",
+    "journey-failure-act-1-search-fail-0-timeout-16.png"
+  ]
+}

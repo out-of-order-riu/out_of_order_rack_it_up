@@ -1,0 +1,62 @@
+{
+  "baseUrl": "http://127.0.0.1:5173",
+  "loadedPages": 1,
+  "pages": [
+    "http://127.0.0.1:5173/shop"
+  ],
+  "failedPages": 0,
+  "truncated": false,
+  "exploredAt": "2026-12-13T12:08:13.534Z",
+  "actions": [
+    {
+      "id": "act-1-search",
+      "pageUrl": "http://127.0.0.1:5173/shop",
+      "selector": "#search",
+      "label": "#search",
+      "kind": "input",
+      "async": true,
+      "overlapping": true,
+      "httpMethod": "GET",
+      "requestUrlPattern": "/api/search",
+      "observation": {
+        "control": "input",
+        "requests": 5,
+        "navigated": false,
+        "textChanged": true
+      },
+      "probeStatus": "completed",
+      "activateInput": true,
+      "sampleValues": [
+        "re",
+        "react"
+      ]
+    },
+    {
+      "id": "act-2-paper-grain",
+      "pageUrl": "http://127.0.0.1:5173/shop",
+      "selector": "role=link[name=\"Paper & Grain\"]",
+      "label": "Paper & Grain",
+      "kind": "link",
+      "async": false,
+      "targetUrl": "http://127.0.0.1:5173/shop"
+    },
+    {
+      "id": "act-3-checkout",
+      "pageUrl": "http://127.0.0.1:5173/shop",
+      "selector": "role=link[name=\"Checkout\"]",
+      "label": "Checkout",
+      "kind": "link",
+      "async": false,
+      "targetUrl": "http://127.0.0.1:5173/checkout"
+    },
+    {
+      "id": "act-4-orders",
+      "pageUrl": "http://127.0.0.1:5173/shop",
+      "selector": "role=link[name=\"Orders\"]",
+      "label": "Orders",
+      "kind": "link",
+      "async": false,
+      "targetUrl": "http://127.0.0.1:5173/orders"
+    }
+  ]
+}

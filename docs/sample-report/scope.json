@@ -1,0 +1,12 @@
+{
+  "target": "http://127.0.0.1:5173/shop",
+  "origin": "http://127.0.0.1:5173",
+  "method": "localhost",
+  "reason": "Local development host",
+  "verifiedAt": "2026-12-13T12:08:10.745Z",
+  "limits": {
+    "maxExtraPerSecond": 5,
+    "maxDuplicatesPerAction": 1,
+    "allowDestructive": false
+  }
+}

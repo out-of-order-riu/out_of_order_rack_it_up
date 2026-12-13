@@ -1,0 +1,870 @@
+{
+  "findings": [
+    {
+      "id": "finding-001-race-reorder",
+      "type": "race-reorder",
+      "evidence": {
+        "diff": [
+          {
+            "field": "visibleText",
+            "baseline": "Paper & Grain Checkout Orders Shop desk essentials Search products Results for “react” React Notebook $12",
+            "perturbed": "Paper & Grain Checkout Orders Shop desk essentials Search products Results for “re” Redwood Desk Tray $19 Reed Pen Cup $14 React Notebook $12"
+          },
+          {
+            "field": "dom",
+            "baseline": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Shop desk essentials</h1><label for=\"search\">Search products</label><input aria-controls=\"results\" autocomplete=\"off\" id=\"search\" type=\"search\"></input><section aria-busy=\"false\" aria-live=\"polite\" id=\"results\"><p data-query=\"react\" id=\"rendered-query\">Results for “react”</p><ul id=\"products\"><li>React Notebook<span>$12</span></li></ul></section></main></body></html>",
+            "perturbed": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Shop desk essentials</h1><label for=\"search\">Search products</label><input aria-controls=\"results\" autocomplete=\"off\" id=\"search\" type=\"search\"></input><section aria-busy=\"false\" aria-live=\"polite\" id=\"results\"><p data-query=\"re\" id=\"rendered-query\">Results for “re”</p><ul id=\"products\"><li>Redwood Desk Tray<span>$19</span></li><li>Reed Pen Cup<span>$14</span></li><li>React Notebook<span>$12</span></li></ul></section></main></body></html>"
+          }
+        ],
+        "dataDuplicated": false,
+        "dataLost": false,
+        "uiStuck": false,
+        "wrongPageEffect": false,
+        "consoleOnly": false
+      },
+      "journey": {
+        "id": "journey-rapid-reinput-act-1-search",
+        "name": "Rapid re-input on #search",
+        "pageUrl": "http://127.0.0.1:5173/shop",
+        "template": "rapid-reinput",
+        "steps": [
+          {
+            "action": "goto",
+            "url": "http://127.0.0.1:5173/shop"
+          },
+          {
+            "action": "input",
+            "selector": "#search",
+            "value": "re",
+            "actionId": "act-1-search",
+            "httpMethod": "GET",
+            "label": "#search"
+          },
+          {
+            "action": "input",
+            "selector": "#search",
+            "value": "react",
+            "delayMs": 40,
+            "actionId": "act-1-search",
+            "httpMethod": "GET",
+            "label": "#search"
+          }
+        ],
+        "priority": 105
+      },
+      "failingOrder": {
+        "kind": "reorder",
+        "deliveryOrder": [
+          1,
+          0
+        ],
+        "swaps": [
+          [
+            0,
+            1
+          ]
+        ],
+        "deliveryIdentities": [
+          "GET|http://127.0.0.1:5173/api/search?q=react|step:2#0",
+          "GET|http://127.0.0.1:5173/api/search?q=re|step:2#0"
+        ]
+      },
+      "requestTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=re",
+          "sentAt": 426,
+          "deliveredAt": 816,
+          "status": 200,
+          "stepIndex": 2,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=re|step:2#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=re",
+            "occurrence": 0,
+            "stepIndex": 2
+          }
+        },
+        {
+          "index": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=react",
+          "sentAt": 571,
+          "deliveredAt": 811,
+          "status": 200,
+          "stepIndex": 2,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:2#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+            "occurrence": 0,
+            "stepIndex": 2
+          }
+        }
+      ],
+      "baselineTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=re",
+          "sentAt": 454,
+          "deliveredAt": 604,
+          "status": 200,
+          "stepIndex": 2,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=re|step:2#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=re",
+            "occurrence": 0,
+            "stepIndex": 2
+          }
+        },
+        {
+          "index": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=react",
+          "sentAt": 575,
+          "deliveredAt": 801,
+          "status": 200,
+          "stepIndex": 2,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:2#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+            "occurrence": 0,
+            "stepIndex": 2
+          }
+        }
+      ],
+      "screenshots": {
+        "baseline": "runs/c4-f53d18e9-e46a-4e6b-ae6b-51614cc96c40/screenshots/journey-rapid-reinput-act-1-search-baseline-1.png",
+        "failing": "runs/c4-f53d18e9-e46a-4e6b-ae6b-51614cc96c40/screenshots/journey-rapid-reinput-act-1-search-reorder-1-0-7.png"
+      },
+      "consoleErrors": [],
+      "reproductions": {
+        "passed": 3,
+        "total": 3
+      },
+      "summary": "Delivering responses in order [1, 0] during \"Rapid re-input on #search\" diverged from baseline state",
+      "verdict": "CONFIRMED",
+      "violationOrigin": "perturbation-induced",
+      "originalPerturbation": {
+        "kind": "reorder",
+        "deliveryOrder": [
+          1,
+          0
+        ],
+        "swaps": [
+          [
+            0,
+            1
+          ]
+        ],
+        "deliveryIdentities": [
+          "GET|http://127.0.0.1:5173/api/search?q=react|step:2#0",
+          "GET|http://127.0.0.1:5173/api/search?q=re|step:2#0"
+        ]
+      },
+      "fingerprint": "race-reorder:4630953d1e034a29",
+      "violatedInvariants": [
+        "input-output-binding:demo-shop-search-results"
+      ],
+      "confirmationAttempts": [
+        {
+          "attempt": 1,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 1228,
+          "observedFingerprint": "race-reorder:4630953d1e034a29"
+        },
+        {
+          "attempt": 2,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 1150,
+          "observedFingerprint": "race-reorder:4630953d1e034a29"
+        },
+        {
+          "attempt": 3,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 1197,
+          "observedFingerprint": "race-reorder:4630953d1e034a29"
+        }
+      ],
+      "requestIdentities": [
+        {
+          "key": "GET|http://127.0.0.1:5173/api/search?q=re|step:2#0",
+          "method": "GET",
+          "normalizedUrl": "http://127.0.0.1:5173/api/search?q=re",
+          "occurrence": 0,
+          "stepIndex": 2
+        },
+        {
+          "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:2#0",
+          "method": "GET",
+          "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+          "occurrence": 0,
+          "stepIndex": 2
+        }
+      ]
+    },
+    {
+      "id": "finding-002-unhandled-failure",
+      "type": "unhandled-failure",
+      "evidence": {
+        "diff": [
+          {
+            "field": "visibleText",
+            "baseline": "Paper & Grain Checkout Orders Shop desk essentials Search products Results for “react” React Notebook $12",
+            "perturbed": "Paper & Grain Checkout Orders Shop desk essentials Search products All products Redwood Desk Tray $19 Reed Pen Cup $14 React Notebook $12"
+          },
+          {
+            "field": "dom",
+            "baseline": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Shop desk essentials</h1><label for=\"search\">Search products</label><input aria-controls=\"results\" autocomplete=\"off\" id=\"search\" type=\"search\"></input><section aria-busy=\"false\" aria-live=\"polite\" id=\"results\"><p data-query=\"react\" id=\"rendered-query\">Results for “react”</p><ul id=\"products\"><li>React Notebook<span>$12</span></li></ul></section></main></body></html>",
+            "perturbed": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Shop desk essentials</h1><label for=\"search\">Search products</label><input aria-controls=\"results\" autocomplete=\"off\" id=\"search\" type=\"search\"></input><section aria-busy=\"true\" aria-live=\"polite\" id=\"results\"><p data-query=\"\" id=\"rendered-query\">All products</p><ul id=\"products\"><li>Redwood Desk Tray<span>$19</span></li><li>Reed Pen Cup<span>$14</span></li><li>React Notebook<span>$12</span></li></ul></section></main></body></html>"
+          }
+        ],
+        "dataDuplicated": false,
+        "dataLost": false,
+        "uiStuck": true,
+        "wrongPageEffect": false,
+        "consoleOnly": false
+      },
+      "journey": {
+        "id": "journey-failure-act-1-search",
+        "name": "Failure injection on #search",
+        "pageUrl": "http://127.0.0.1:5173/shop",
+        "template": "failure",
+        "steps": [
+          {
+            "action": "goto",
+            "url": "http://127.0.0.1:5173/shop"
+          },
+          {
+            "action": "input",
+            "selector": "#search",
+            "value": "react",
+            "actionId": "act-1-search",
+            "httpMethod": "GET",
+            "label": "#search"
+          }
+        ],
+        "priority": 60
+      },
+      "failingOrder": {
+        "kind": "fail",
+        "requestIndex": 0,
+        "mode": "timeout",
+        "requestIdentityKey": "GET|http://127.0.0.1:5173/api/search?q=react|step:1#0"
+      },
+      "requestTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=react",
+          "sentAt": 433,
+          "deliveredAt": 3857,
+          "status": 0,
+          "failedMode": "timeout",
+          "stepIndex": 1,
+          "completed": false,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:1#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "baselineTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=react",
+          "sentAt": 427,
+          "deliveredAt": 649,
+          "status": 200,
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:1#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "screenshots": {
+        "baseline": "runs/c4-f53d18e9-e46a-4e6b-ae6b-51614cc96c40/screenshots/journey-failure-act-1-search-baseline-8.png",
+        "failing": "runs/c4-f53d18e9-e46a-4e6b-ae6b-51614cc96c40/screenshots/journey-failure-act-1-search-fail-0-timeout-16.png"
+      },
+      "consoleErrors": [],
+      "reproductions": {
+        "passed": 3,
+        "total": 3
+      },
+      "summary": "Injecting timeout failure during \"Failure injection on #search\" left the UI stuck (visible-loading-indicator)",
+      "verdict": "CONFIRMED",
+      "originalPerturbation": {
+        "kind": "fail",
+        "requestIndex": 0,
+        "mode": "timeout",
+        "requestIdentityKey": "GET|http://127.0.0.1:5173/api/search?q=react|step:1#0"
+      },
+      "fingerprint": "unhandled-failure:96a0ee55b8e7f4e5",
+      "violatedInvariants": [
+        "ui-recovery-on-http-failure"
+      ],
+      "confirmationAttempts": [
+        {
+          "attempt": 1,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 3843,
+          "observedFingerprint": "unhandled-failure:96a0ee55b8e7f4e5"
+        },
+        {
+          "attempt": 2,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 3803,
+          "observedFingerprint": "unhandled-failure:96a0ee55b8e7f4e5"
+        },
+        {
+          "attempt": 3,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 3857,
+          "observedFingerprint": "unhandled-failure:96a0ee55b8e7f4e5"
+        }
+      ],
+      "requestIdentities": [
+        {
+          "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:1#0",
+          "method": "GET",
+          "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+          "occurrence": 0,
+          "stepIndex": 1
+        }
+      ]
+    }
+  ],
+  "confirmedFindings": [
+    {
+      "id": "finding-001-race-reorder",
+      "type": "race-reorder",
+      "evidence": {
+        "diff": [
+          {
+            "field": "visibleText",
+            "baseline": "Paper & Grain Checkout Orders Shop desk essentials Search products Results for “react” React Notebook $12",
+            "perturbed": "Paper & Grain Checkout Orders Shop desk essentials Search products Results for “re” Redwood Desk Tray $19 Reed Pen Cup $14 React Notebook $12"
+          },
+          {
+            "field": "dom",
+            "baseline": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Shop desk essentials</h1><label for=\"search\">Search products</label><input aria-controls=\"results\" autocomplete=\"off\" id=\"search\" type=\"search\"></input><section aria-busy=\"false\" aria-live=\"polite\" id=\"results\"><p data-query=\"react\" id=\"rendered-query\">Results for “react”</p><ul id=\"products\"><li>React Notebook<span>$12</span></li></ul></section></main></body></html>",
+            "perturbed": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Shop desk essentials</h1><label for=\"search\">Search products</label><input aria-controls=\"results\" autocomplete=\"off\" id=\"search\" type=\"search\"></input><section aria-busy=\"false\" aria-live=\"polite\" id=\"results\"><p data-query=\"re\" id=\"rendered-query\">Results for “re”</p><ul id=\"products\"><li>Redwood Desk Tray<span>$19</span></li><li>Reed Pen Cup<span>$14</span></li><li>React Notebook<span>$12</span></li></ul></section></main></body></html>"
+          }
+        ],
+        "dataDuplicated": false,
+        "dataLost": false,
+        "uiStuck": false,
+        "wrongPageEffect": false,
+        "consoleOnly": false
+      },
+      "journey": {
+        "id": "journey-rapid-reinput-act-1-search",
+        "name": "Rapid re-input on #search",
+        "pageUrl": "http://127.0.0.1:5173/shop",
+        "template": "rapid-reinput",
+        "steps": [
+          {
+            "action": "goto",
+            "url": "http://127.0.0.1:5173/shop"
+          },
+          {
+            "action": "input",
+            "selector": "#search",
+            "value": "re",
+            "actionId": "act-1-search",
+            "httpMethod": "GET",
+            "label": "#search"
+          },
+          {
+            "action": "input",
+            "selector": "#search",
+            "value": "react",
+            "delayMs": 40,
+            "actionId": "act-1-search",
+            "httpMethod": "GET",
+            "label": "#search"
+          }
+        ],
+        "priority": 105
+      },
+      "failingOrder": {
+        "kind": "reorder",
+        "deliveryOrder": [
+          1,
+          0
+        ],
+        "swaps": [
+          [
+            0,
+            1
+          ]
+        ],
+        "deliveryIdentities": [
+          "GET|http://127.0.0.1:5173/api/search?q=react|step:2#0",
+          "GET|http://127.0.0.1:5173/api/search?q=re|step:2#0"
+        ]
+      },
+      "requestTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=re",
+          "sentAt": 426,
+          "deliveredAt": 816,
+          "status": 200,
+          "stepIndex": 2,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=re|step:2#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=re",
+            "occurrence": 0,
+            "stepIndex": 2
+          }
+        },
+        {
+          "index": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=react",
+          "sentAt": 571,
+          "deliveredAt": 811,
+          "status": 200,
+          "stepIndex": 2,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:2#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+            "occurrence": 0,
+            "stepIndex": 2
+          }
+        }
+      ],
+      "baselineTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=re",
+          "sentAt": 454,
+          "deliveredAt": 604,
+          "status": 200,
+          "stepIndex": 2,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=re|step:2#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=re",
+            "occurrence": 0,
+            "stepIndex": 2
+          }
+        },
+        {
+          "index": 1,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=react",
+          "sentAt": 575,
+          "deliveredAt": 801,
+          "status": 200,
+          "stepIndex": 2,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:2#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+            "occurrence": 0,
+            "stepIndex": 2
+          }
+        }
+      ],
+      "screenshots": {
+        "baseline": "runs/c4-f53d18e9-e46a-4e6b-ae6b-51614cc96c40/screenshots/journey-rapid-reinput-act-1-search-baseline-1.png",
+        "failing": "runs/c4-f53d18e9-e46a-4e6b-ae6b-51614cc96c40/screenshots/journey-rapid-reinput-act-1-search-reorder-1-0-7.png"
+      },
+      "consoleErrors": [],
+      "reproductions": {
+        "passed": 3,
+        "total": 3
+      },
+      "summary": "Delivering responses in order [1, 0] during \"Rapid re-input on #search\" diverged from baseline state",
+      "verdict": "CONFIRMED",
+      "violationOrigin": "perturbation-induced",
+      "originalPerturbation": {
+        "kind": "reorder",
+        "deliveryOrder": [
+          1,
+          0
+        ],
+        "swaps": [
+          [
+            0,
+            1
+          ]
+        ],
+        "deliveryIdentities": [
+          "GET|http://127.0.0.1:5173/api/search?q=react|step:2#0",
+          "GET|http://127.0.0.1:5173/api/search?q=re|step:2#0"
+        ]
+      },
+      "fingerprint": "race-reorder:4630953d1e034a29",
+      "violatedInvariants": [
+        "input-output-binding:demo-shop-search-results"
+      ],
+      "confirmationAttempts": [
+        {
+          "attempt": 1,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 1228,
+          "observedFingerprint": "race-reorder:4630953d1e034a29"
+        },
+        {
+          "attempt": 2,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 1150,
+          "observedFingerprint": "race-reorder:4630953d1e034a29"
+        },
+        {
+          "attempt": 3,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 1197,
+          "observedFingerprint": "race-reorder:4630953d1e034a29"
+        }
+      ],
+      "requestIdentities": [
+        {
+          "key": "GET|http://127.0.0.1:5173/api/search?q=re|step:2#0",
+          "method": "GET",
+          "normalizedUrl": "http://127.0.0.1:5173/api/search?q=re",
+          "occurrence": 0,
+          "stepIndex": 2
+        },
+        {
+          "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:2#0",
+          "method": "GET",
+          "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+          "occurrence": 0,
+          "stepIndex": 2
+        }
+      ]
+    },
+    {
+      "id": "finding-002-unhandled-failure",
+      "type": "unhandled-failure",
+      "evidence": {
+        "diff": [
+          {
+            "field": "visibleText",
+            "baseline": "Paper & Grain Checkout Orders Shop desk essentials Search products Results for “react” React Notebook $12",
+            "perturbed": "Paper & Grain Checkout Orders Shop desk essentials Search products All products Redwood Desk Tray $19 Reed Pen Cup $14 React Notebook $12"
+          },
+          {
+            "field": "dom",
+            "baseline": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Shop desk essentials</h1><label for=\"search\">Search products</label><input aria-controls=\"results\" autocomplete=\"off\" id=\"search\" type=\"search\"></input><section aria-busy=\"false\" aria-live=\"polite\" id=\"results\"><p data-query=\"react\" id=\"rendered-query\">Results for “react”</p><ul id=\"products\"><li>React Notebook<span>$12</span></li></ul></section></main></body></html>",
+            "perturbed": "<html><head></head><body><header><nav aria-label=\"Main\"><a href=\"/shop\">Paper & Grain</a><a href=\"/checkout\">Checkout</a><a href=\"/orders\">Orders</a></nav></header><main><h1>Shop desk essentials</h1><label for=\"search\">Search products</label><input aria-controls=\"results\" autocomplete=\"off\" id=\"search\" type=\"search\"></input><section aria-busy=\"true\" aria-live=\"polite\" id=\"results\"><p data-query=\"\" id=\"rendered-query\">All products</p><ul id=\"products\"><li>Redwood Desk Tray<span>$19</span></li><li>Reed Pen Cup<span>$14</span></li><li>React Notebook<span>$12</span></li></ul></section></main></body></html>"
+          }
+        ],
+        "dataDuplicated": false,
+        "dataLost": false,
+        "uiStuck": true,
+        "wrongPageEffect": false,
+        "consoleOnly": false
+      },
+      "journey": {
+        "id": "journey-failure-act-1-search",
+        "name": "Failure injection on #search",
+        "pageUrl": "http://127.0.0.1:5173/shop",
+        "template": "failure",
+        "steps": [
+          {
+            "action": "goto",
+            "url": "http://127.0.0.1:5173/shop"
+          },
+          {
+            "action": "input",
+            "selector": "#search",
+            "value": "react",
+            "actionId": "act-1-search",
+            "httpMethod": "GET",
+            "label": "#search"
+          }
+        ],
+        "priority": 60
+      },
+      "failingOrder": {
+        "kind": "fail",
+        "requestIndex": 0,
+        "mode": "timeout",
+        "requestIdentityKey": "GET|http://127.0.0.1:5173/api/search?q=react|step:1#0"
+      },
+      "requestTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=react",
+          "sentAt": 433,
+          "deliveredAt": 3857,
+          "status": 0,
+          "failedMode": "timeout",
+          "stepIndex": 1,
+          "completed": false,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:1#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "baselineTimeline": [
+        {
+          "index": 0,
+          "method": "GET",
+          "url": "http://127.0.0.1:5173/api/search?q=react",
+          "sentAt": 427,
+          "deliveredAt": 649,
+          "status": 200,
+          "stepIndex": 1,
+          "completed": true,
+          "identity": {
+            "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:1#0",
+            "method": "GET",
+            "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+            "occurrence": 0,
+            "stepIndex": 1
+          }
+        }
+      ],
+      "screenshots": {
+        "baseline": "runs/c4-f53d18e9-e46a-4e6b-ae6b-51614cc96c40/screenshots/journey-failure-act-1-search-baseline-8.png",
+        "failing": "runs/c4-f53d18e9-e46a-4e6b-ae6b-51614cc96c40/screenshots/journey-failure-act-1-search-fail-0-timeout-16.png"
+      },
+      "consoleErrors": [],
+      "reproductions": {
+        "passed": 3,
+        "total": 3
+      },
+      "summary": "Injecting timeout failure during \"Failure injection on #search\" left the UI stuck (visible-loading-indicator)",
+      "verdict": "CONFIRMED",
+      "originalPerturbation": {
+        "kind": "fail",
+        "requestIndex": 0,
+        "mode": "timeout",
+        "requestIdentityKey": "GET|http://127.0.0.1:5173/api/search?q=react|step:1#0"
+      },
+      "fingerprint": "unhandled-failure:96a0ee55b8e7f4e5",
+      "violatedInvariants": [
+        "ui-recovery-on-http-failure"
+      ],
+      "confirmationAttempts": [
+        {
+          "attempt": 1,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 3843,
+          "observedFingerprint": "unhandled-failure:96a0ee55b8e7f4e5"
+        },
+        {
+          "attempt": 2,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 3803,
+          "observedFingerprint": "unhandled-failure:96a0ee55b8e7f4e5"
+        },
+        {
+          "attempt": 3,
+          "verdict": "CONFIRMED",
+          "validExecution": true,
+          "matchedFingerprint": true,
+          "durationMs": 3857,
+          "observedFingerprint": "unhandled-failure:96a0ee55b8e7f4e5"
+        }
+      ],
+      "requestIdentities": [
+        {
+          "key": "GET|http://127.0.0.1:5173/api/search?q=react|step:1#0",
+          "method": "GET",
+          "normalizedUrl": "http://127.0.0.1:5173/api/search?q=react",
+          "occurrence": 0,
+          "stepIndex": 1
+        }
+      ]
+    }
+  ],
+  "suspectedFindings": [],
+  "flakyFindings": [],
+  "inconclusiveExperiments": [],
+  "skippedUnsafeExperiments": [],
+  "explorationTelemetry": {
+    "candidatePairsGenerated": 1,
+    "candidatePairsScored": 0,
+    "candidatePairsPruned": 0,
+    "schedulesScored": 1,
+    "uniqueSchedulesExplored": 1,
+    "adaptiveNeighborsGenerated": 0,
+    "maxQueueSizeObserved": 0,
+    "planningDurationMs": 5
+  },
+  "adaptiveDecisionTraces": {},
+  "budgetReport": {
+    "exhausted": false,
+    "cancelled": false,
+    "cancellationRequested": false,
+    "cancellationAcknowledged": true,
+    "unsafeOverlapHalted": false,
+    "skippedExperiments": 0,
+    "interruptedExperiments": 0,
+    "usage": {
+      "totalExperiments": 17,
+      "baselineRuns": 6,
+      "perturbationRuns": 5,
+      "minimizationEvaluations": 0,
+      "confirmationRuns": 6,
+      "elapsedMs": 28752
+    },
+    "limits": {
+      "maxTotalExperiments": 500,
+      "maxExperimentsPerJourney": 60,
+      "maxFaultExperiments": 16,
+      "maxReorderExperiments": 20,
+      "maxMinimizationEvaluations": 25,
+      "executionTimeoutMs": 30000,
+      "maxScanDurationMs": 300000
+    }
+  },
+  "coverage": {
+    "excludedActions": {
+      "failed-probe": 0,
+      "invalid-action": 0
+    },
+    "journeys": [
+      {
+        "workflow": {
+          "source": "automatic",
+          "attempted": true,
+          "completedReplays": 3,
+          "expectedBehavior": "unspecified",
+          "evaluation": "inconclusive"
+        },
+        "journeyId": "journey-rapid-reinput-act-1-search",
+        "disposition": "evaluated",
+        "executions": {
+          "baseline": 3,
+          "perturbation": 1,
+          "minimization": 0,
+          "confirmation": 3
+        },
+        "ineligiblePerturbations": 0,
+        "cutoffSkipped": 0,
+        "budgetSkipped": 0,
+        "unsafePerturbations": 0,
+        "invalidPerturbations": 0,
+        "unappliedPerturbations": 0,
+        "comparisonInconclusive": 0,
+        "completedComparisons": 1,
+        "passedBaselineChecks": 3,
+        "confirmedBaselineViolations": 0,
+        "resolvedFindings": 1,
+        "unresolvedConfirmations": 0,
+        "incompleteMinimizations": 0
+      },
+      {
+        "workflow": {
+          "source": "automatic",
+          "attempted": true,
+          "completedReplays": 3,
+          "expectedBehavior": "unspecified",
+          "evaluation": "inconclusive"
+        },
+        "journeyId": "journey-failure-act-1-search",
+        "disposition": "evaluated",
+        "executions": {
+          "baseline": 3,
+          "perturbation": 4,
+          "minimization": 0,
+          "confirmation": 3
+        },
+        "ineligiblePerturbations": 0,
+        "cutoffSkipped": 0,
+        "budgetSkipped": 0,
+        "unsafePerturbations": 0,
+        "invalidPerturbations": 0,
+        "unappliedPerturbations": 0,
+        "comparisonInconclusive": 0,
+        "completedComparisons": 4,
+        "passedBaselineChecks": 0,
+        "confirmedBaselineViolations": 0,
+        "resolvedFindings": 1,
+        "unresolvedConfirmations": 0,
+        "incompleteMinimizations": 0
+      }
+    ]
+  },
+  "stats": {
+    "journeysGenerated": 2,
+    "totalRunsExecuted": 17,
+    "confirmedFindings": 2,
+    "suspectedFindings": 0,
+    "flakyDropped": 0,
+    "inconclusiveCount": 0,
+    "skippedUnsafeCount": 0,
+    "durationMs": 28752
+  },
+  "modules": {
+    "workflow": {
+      "status": "inconclusive",
+      "reason": "no-declared-outcome"
+    },
+    "reliability": {
+      "status": "completed"
+    },
+    "accessibility": {
+      "status": "not-requested"
+    }
+  },
+  "workflow": {
+    "source": "automatic",
+    "discovered": 4,
+    "attempted": 2,
+    "replays": 6,
+    "observed": 0,
+    "evaluation": "inconclusive",
+    "reason": "no-declared-outcome"
+  }
+}
