@@ -160,6 +160,13 @@ program
         });
         await writeFile(resolve(outDir, 'detection-report.json'), JSON.stringify({
           ...report,
+          modules: {
+            workflow:{status:'inconclusive',reason:'no-declared-outcome'},
+            reliability:report.coverage?.journeys.some(j=>j.completedComparisons > 0)
+              ? {status:report.coverage.journeys.every(j=>j.disposition === 'evaluated') ? 'completed' : 'partial'}
+              : {status:'inconclusive',reason:report.coverage?.journeys.length ? 'no-completed-comparison' : 'no-eligible-journeys'},
+            accessibility:{status:'not-requested'},
+          } satisfies Modules,
           workflow: {
             source: 'automatic',
             discovered: result.actions.length,
@@ -176,6 +183,17 @@ program
       await close(browser);
     }
   });
+
+async function readWorkflowInput() {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of process.stdin as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > 8192) throw new Error('Guided file too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 async function readPlan(path: string, limit: number) {
   const file = await open(path, 'r');
@@ -231,7 +249,7 @@ program.command('guided <url>')
   .requiredOption('--authorized-local-qa', 'confirm permission for this disposable loopback fixture')
   .action(async (url: string, opts: {trace:boolean;axe:boolean;recording?:string;latestQuery?:string;repeatableDate:boolean;workflow:string; evaluate:boolean; storageState?:string}) => {
     if (opts.trace && !opts.evaluate) throw new Error('--trace requires --evaluate');
-    const raw = await readPlan(opts.workflow, 8192);
+    const raw = opts.workflow === '-' ? await readWorkflowInput() : await readPlan(opts.workflow, 8192);
     const plan = opts.recording === undefined ? parseGuided(url, raw)
       : recordedPlan(url, await readPlan(opts.recording, 65536), raw);
     if (plan.outcome.visibleOnly && opts.evaluate) throw new Error('Reliability requires an explicit final-step GET path');
@@ -335,8 +353,8 @@ program.command('guided <url>')
       const modules: Modules = {
         workflow: observed === 3 ? {status:'completed'}
           : /Unsupported or unsafe guided control/.test(failure ?? '') ? {status:'unsupported',reason:'unsupported-or-unsafe-control'}
-          : checks.at(-1)?.reason === 'replay-failed' ? {status:'failed',reason:String(checks.at(-1)?.diagnostic ?? 'replay-failed')}
-          : {status:'inconclusive',reason:String(checks.at(-1)?.diagnostic ?? checks.at(-1)?.reason)},
+          : checks.at(-1)?.reason === 'replay-failed' ? {status:'failed',reason:checks.at(-1)?.diagnostic ?? 'replay-failed'}
+          : {status:'inconclusive',reason:checks.at(-1)?.diagnostic ?? checks.at(-1)?.reason},
         reliability: !reliability ? {status:'not-requested'}
           : observed !== 3 ? {status:'inconclusive',reason:'workflow-baseline-incomplete'}
           : reliability.status === 'evaluated' ? {status:'completed'}

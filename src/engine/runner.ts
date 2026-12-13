@@ -1011,6 +1011,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
                 if (!notes.previousObserved) throw new Error('Previous result not observed');
               }
               if (i === steps.length - 1) {
+                if (await pg.locator(outcome.selector).count() > 1) throw new Error('Ambiguous initial result');
                 if (await matchesOutcome()) throw new Error('Outcome already present');
                 notes.targetStart = st.counter;
               }

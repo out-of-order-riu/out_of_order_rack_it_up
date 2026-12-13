@@ -1,5 +1,6 @@
 ﻿type Fields = Record<string, unknown>;
 type Reader<T> = (value: unknown, path: string) => T;
+import { proposals } from './proposals.ts';
 import { scoreSeverity, severities } from './severity.ts';
 export { severities, scoreSeverity } from './severity.ts';
 
@@ -399,7 +400,7 @@ function readAccessibility(value: unknown, path: string) {
   const passed = field(audit,'passed',path,ruleList);
   const incompleteRules = field(audit,'incompleteRules',path,ruleList);
   const inapplicable = field(audit,'inapplicable',path,count);
-  const reason = field(audit,'reason',path,choice('navigation-failed','not-html','axe-failed'));
+  const reason = field(audit,'reason',path,choice('navigation-failed','page-redirected','not-html','axe-failed'));
   if ((status === 'inconclusive' && violations.length) || incomplete > rules.length ||
       new Set(violations.map(v=>v.id)).size !== violations.length ||
       [passed,incompleteRules].some(ids => ids && (new Set(ids).size !== ids.length || ids.some(id => !rules.includes(id)))) ||
@@ -489,13 +490,17 @@ function exploration(input: Fields, path: string) {
   const baseUrl = httpUrl(input.baseUrl, `${path}.baseUrl`);
   const actions = list((value, entryPath) => {
     const action = object(value, entryPath);
-    return boolean(action.async, `${entryPath}.async`);
+    boolean(action.async, `${entryPath}.async`);
+    return action;
   })(input.actions, `${path}.actions`);
   return {
     baseUrl,
     exploredAt: timestamp(input.exploredAt, `${path}.exploredAt`),
     actions: actions.length,
-    asyncActions: actions.filter(Boolean).length,
+    asyncActions: actions.filter(action=>action.async).length,
+    review: proposals(baseUrl, actions, input.pages),
+    discovery: !Array.isArray(input.pages) ? 'unknown' : !input.pages.length ? 'failed · no page loaded'
+      : input.failedPages || input.truncated ? 'partial · page failures or scan limit reached' : 'completed within configured depth',
   };
 }
 

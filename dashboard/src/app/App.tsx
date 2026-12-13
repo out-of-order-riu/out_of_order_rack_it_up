@@ -7,6 +7,7 @@ import { Sidebar } from '../components/Sidebar';
 import { ScanProgress } from '../features/scan/ScanProgress';
 import { useLiveScan } from '../features/scan/useLiveScan';
 import type { GuidedPresetId } from '../features/guided/presets';
+import { ReviewChecks } from '../features/guided/ReviewChecks';
 import { useGuidedRun } from '../features/guided/useGuidedRun';
 
 export function App() {
@@ -55,7 +56,11 @@ export function App() {
           : <>
               {(scanSession.scanning || scanSession.error) && <section className="panel" aria-label="Current scan"><ScanProgress session={scanSession} /></section>}
               {(guidedSession.scanning || guidedSession.error) && <section className="panel" aria-label="Current guided QA"><ScanProgress label="Guided QA" session={guidedSession} /></section>}
-              {finding ? <FindingDetail finding={finding} images={report?.images ?? {}} /> : report ? <ReportView report={report} open={setFinding} /> : <p className="empty">{!scanSession.scanning && !scanSession.error && (guidedSession.scanning || guidedSession.error) ? 'The guided report will open when this run completes.' : 'The scan report will open when this scan completes.'}</p>}
+              {finding ? <FindingDetail finding={finding} images={report?.images ?? {}} /> : report ? <>
+                {report.exploration && <ReviewChecks key={report.exploration.exploredAt} review={report.exploration.review}
+                  busy={scanSession.scanning || guidedSession.scanning} run={(target, review)=>void startGuided(target,true,'reviewed',review)}/>}
+                <ReportView report={report} open={setFinding} />
+              </> : <p className="empty">{!scanSession.scanning && !scanSession.error && (guidedSession.scanning || guidedSession.error) ? 'The guided report will open when this run completes.' : 'The scan report will open when this scan completes.'}</p>}
             </>}
       </div>
     </main>

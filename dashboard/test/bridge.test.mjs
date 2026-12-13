@@ -5,7 +5,7 @@ import { startDemo } from '../../demo-app/src/server.mjs';
 import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createBridge, validateTarget, scannerEnvironment, presetArgs, guidedArgs } from '../server/bridge.mjs';
+import { createBridge, validateTarget, scannerEnvironment, presetArgs, guidedArgs, reviewedPlan } from '../server/bridge.mjs';
 
 test('scanner inherits configured Chromium or falls back to the existing local install', async () => {
   const root = await mkdtemp(join(tmpdir(), 'outoforder-browser-env-'));
@@ -256,4 +256,17 @@ test('guided bridge launches only fixed presets and serves its verified report',
     await bridge.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('only confirmed single read-only checks become declarations', () => {
+  const target = 'http://127.0.0.1:1234/catalog';
+  const review = {action:'input',id:'q',input:'Blue',expected:'Sky',form:true,confirmed:true,evaluate:true,path:'/search'};
+  assert.deepEqual(reviewedPlan(target,review),{
+    steps:[{action:'input',id:'q',value:'Blue'}],expect:{path:'/search',text:'Sky'},readOnlySearchForm:true,
+  });
+  for (const change of [{confirmed:false},{id:'q,button'},{action:'submit'},{input:''},{path:undefined},
+    {path:'//other'},{expected:'" >> css=*'},{storageState:'x'},{steps:[]},{selector:'#other'},{evaluate:1}])
+    assert.throws(()=>reviewedPlan(target,{...review,...change}));
+  for (const url of ['https://example.com',target+'?q=1',target+'#hash'])
+    assert.throws(()=>reviewedPlan(url,review));
 });

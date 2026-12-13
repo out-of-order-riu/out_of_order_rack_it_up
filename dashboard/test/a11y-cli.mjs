@@ -14,6 +14,7 @@ const requests = []
 const lang = '<!doctype html><html lang="en"><title>Fixture</title>'
 const server = createServer((req, res) => {
   requests.push(req.method + ' ' + req.url)
+  if (req.url === '/redirect') { res.writeHead(302,{location:'/good'}); return res.end() }
   if (req.url === '/missing') { res.statusCode = 404; return res.end('no') }
   if (req.url === '/text') { res.setHeader('Content-Type', 'text/plain'); return res.end('plain') }
   if (req.url === '/p.png') { res.setHeader('Content-Type', 'image/png'); return res.end(Buffer.alloc(0)) }
@@ -49,6 +50,9 @@ async function cli(args) {
 
 let browser, ui
 try {
+  const redirected = await cli(['a11y', base + '/redirect', '--authorized-local-qa', '--out', out])
+  assert.equal(redirected.report().accessibility.reason, 'page-redirected')
+  assert.equal(redirected.report().modules.accessibility.status, 'inconclusive')
   // 1 + 2: known violation detected, healthy control clean.
   const bad = await cli(['a11y', base + '/bad', '--authorized-local-qa', '--out', out])
   assert.equal(bad.code, 0)

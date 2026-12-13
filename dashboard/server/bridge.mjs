@@ -129,7 +129,30 @@ export async function presetArgs(target, preset, disposable) {
   return args;
 }
 
-/** Guided QA accepts only the existing read-only demo workflows, never caller-supplied files or flags. */
+// A reviewed check is a single observed control or a direct view. The engine
+// parses the generated declaration again and checks live controls before use.
+export function reviewedPlan(target, review) {
+  guidedArgs(target, 'accessibility', true); // Same canonical loopback page policy.
+  const allowed = ['action','id','input','expected','also','path','form','evaluate','confirmed'];
+  const validText = value => typeof value === 'string' && /^[\x20-\x7e]{1,100}$/.test(value) && value.trim() === value;
+  const exact = value => validText(value) && !/["\\]/.test(value);
+  if (!review || typeof review !== 'object' || Array.isArray(review) ||
+      Object.keys(review).some(key=>!allowed.includes(key)) || review.confirmed !== true ||
+      !['page','input','click'].includes(review.action) || !exact(review.expected) ||
+      (review.also !== undefined && (!exact(review.also) || review.also === review.expected)) ||
+      typeof review.evaluate !== 'boolean' || typeof review.form !== 'boolean')
+    throw new Error('Review the check and supply distinct exact fixture text (printable ASCII, no quotes or backslashes).');
+  const {action,id,input,expected,also,path,form,evaluate} = review;
+  if ((action === 'page' ? id !== '' || path !== undefined : typeof id !== 'string' || !/^[A-Za-z][\w-]{0,63}$/.test(id)) ||
+      (action === 'input' ? !validText(input) : input !== undefined || form) ||
+      (path !== undefined && (typeof path !== 'string' || !/^\/[A-Za-z0-9_-][A-Za-z0-9_/-]{0,127}$/.test(path))) ||
+      (evaluate && !path)) throw new Error('Unsupported control, input or GET path. Keep this check manual.');
+  return {
+    steps:action === 'page' ? [] : [{action,id,...(input ? {value:input} : {})}],
+    expect:{...(path ? {path} : {visibleOnly:true}),text:expected,...(also ? {alsoText:also} : {})},
+    ...(form ? {readOnlySearchForm:true} : {}),
+  };
+}
 export function guidedArgs(target, preset, authorized) {
   if (authorized !== true) throw new Error('Confirm that you are authorized to run guided QA on this local target.');
   const url = new URL(validateTarget(target));
@@ -326,13 +349,18 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
         let input;
         try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'Invalid JSON.' }); }
         if (!input || typeof input !== 'object' || Array.isArray(input) ||
-            Object.keys(input).some(key => !['target', 'authorized', 'preset'].includes(key))) return json(res, 400, { error: 'Invalid guided scan configuration.' });
+            Object.keys(input).some(key => !['target', 'authorized', 'preset', ...(input.preset === 'reviewed' ? ['review'] : [])].includes(key))) return json(res, 400, { error: 'Invalid guided scan configuration.' });
         if (input.authorized !== true) return json(res, 400, { error: 'Confirm that you are authorized to run guided QA on this local target.' });
         let target;
         let extraArgs;
+        let workflowInput;
         try {
           target = validateTarget(input.target);
-          extraArgs = guidedArgs(target, input.preset, true);
+          if (input.preset === 'reviewed') {
+            const plan = reviewedPlan(target, input.review);
+            workflowInput = JSON.stringify(plan);
+            extraArgs = ['guided',target,'--authorized-local-qa','--workflow','-',...(input.review.evaluate ? ['--evaluate'] : [])];
+          } else extraArgs = guidedArgs(target, input.preset, true);
         } catch (error) {
           return json(res, 400, { error: error.message || 'Invalid guided scan configuration.' });
         }
@@ -348,7 +376,11 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
         try {
           await stat(cliPath);
           const args = [cliPath, ...extraArgs];
-          const child = spawnScan(process.execPath, args, { cwd: engineRoot, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: scannerEnvironment() });
+          const child = spawnScan(process.execPath, args, { cwd: engineRoot, shell: false, stdio: [workflowInput ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: scannerEnvironment() });
+          if (workflowInput) {
+            child.stdin.on('error', () => { job.inputFailed = true; });
+            child.stdin.end(workflowInput);
+          }
           activeChild = child;
           job.state = 'running';
           let stdout = '';
@@ -370,8 +402,9 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
             if (job.state === 'failed') return;
             try {
               if (job.timedOut) throw new Error('Guided QA timed out.');
+              if (job.inputFailed) throw new Error('Could not send the reviewed check to the engine.');
               if (code !== 0 && code !== 2) throw new Error(guidedFailureMessage(job.diagnostics) || `Guided QA exited with code ${code}.`);
-              const directory = guidedOutputDirectory(stdout) ?? await latestGuidedDirectory(job.outputRoot, Date.parse(job.startedAt));
+              const directory = guidedOutputDirectory(stdout) ?? (workflowInput ? undefined : await latestGuidedDirectory(job.outputRoot, Date.parse(job.startedAt)));
               if (!directory) throw new Error('Guided QA did not report an output directory.');
               job.directory = await realpath(directory);
               await guidedReportFiles(job);

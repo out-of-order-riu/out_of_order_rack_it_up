@@ -622,11 +622,11 @@ describe('P1 #7 & P1 #9: Execution budgets, cancellation, and legacy adapter com
 
 it.each([false, true])('drifting reorder identities preserve independent checks (%s)', async independent => {
   let calls = 0;
-  const report = await runDetectionEngine(searchExplore, async (journey, perturbation) => {
+  const report = await runDetectionEngine(searchExplore, (journey, perturbation) => {
     const run = makeSearchRun(journey.id, perturbation, 'react', [0, 1]);
     calls++;
-    run.requestTimeline = run.requestTimeline.map(event => ({ ...event, url: event.url + '&seed=' + calls }));
-    return run;
+    run.requestTimeline = run.requestTimeline.map(event => ({ ...event, url: event.url + '&seed=' + String(calls) }));
+    return Promise.resolve(run);
   }, {
     maxJourneysPerPage: 1,
     invariants: independent ? [{

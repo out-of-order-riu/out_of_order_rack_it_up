@@ -48,10 +48,10 @@ export function useLiveScan(onReport: (report: Report) => void) {
         const report = await openReport([...files, ...images.filter((image): image is File => !!image)]);
         const unresolved = report.detection?.diagnostics.inconclusive ?? 0;
         const summary = report.detection?.coverage;
-        const partial = summary?.known ? summary.incomplete + summary.unevaluated > 0 : false;
+        const partial = summary?.known ? !summary.journeys || summary.incomplete + summary.unevaluated > 0 : true;
         const completed = unresolved > 0 || partial
           ? `Completed execution; evaluation incomplete${unresolved > 0 ? ` (${unresolved} inconclusive experiment${unresolved === 1 ? '' : 's'})` : ''}${partial ? '; coverage partial' : ''}`
-          : 'Completed';
+          : 'Completed execution · see module results';
         onReport({ ...report, assistance: preset === 'standard' ? 'unassisted' : 'assisted', detection: report.detection && {
           ...report.detection,
           status: report.detection.status === 'Completion unknown' ? completed : report.detection.status,

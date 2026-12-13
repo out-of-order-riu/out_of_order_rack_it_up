@@ -38,12 +38,17 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
       <p className="muted">Imported from {report.sources.join(', ')}</p>
       <p><strong>Run status</strong> · {detection?.status ?? 'No detection report'}</p>
       {detection && <p><strong>Testing mode</strong> · {detection.workflow?.source === 'developer-supplied'
-        ? 'Guided QA - fixed local workflow'
+        ? detection.workflow.assertion ? 'Guided QA · declared local check' : 'Guided QA - fixed local workflow'
         : a11yOnly ? 'Accessibility check only'
         : detection.workflow?.source === 'automatic'
           ? 'Automatic discovery scan'
           : 'Not recorded in this import'}</p>}
       {detection?.workflow && <p><strong>Workflow</strong> · {detection.workflow.message}</p>}
+      {detection?.workflow?.source === 'developer-supplied' && detection.workflow.assertion &&
+        <p><strong>Declared expectation</strong> · {detection.workflow.assertion.kind} · “{detection.workflow.assertion.expected}”
+          {detection.workflow.assertion.also && <> and “{detection.workflow.assertion.also}”</>}
+          {detection.workflow.assertion.path && <> · GET {detection.workflow.assertion.path}</>}
+          {' · '}Functional checks verified · {detection.workflow.verified ? 1 : 0} of 1</p>}
       {detection?.workflow?.source === 'developer-supplied' && !detection.workflow.reliability &&
         <p>Only the expected behavior was checked. Reliability was not tested.</p>}
       {!!detection?.workflow?.reliability?.deliveries.length && <details className="diagnostics">
@@ -83,7 +88,7 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
       </details>}
       {detection?.workflow?.source !== 'developer-supplied' && !a11yOnly && <p className="muted">Mode · {assistanceText[report.assistance]}</p>}
       {exploration && <p className="muted">
-        Explored <time dateTime={exploration.exploredAt}>{exploration.exploredAt}</time> · {exploration.actions} actions · {exploration.asyncActions} async
+        Discovery · {exploration.discovery} · Explored <time dateTime={exploration.exploredAt}>{exploration.exploredAt}</time> · {exploration.actions} actions · {exploration.asyncActions} async
       </p>}
       {detection && <details className="diagnostics">
         <summary>Run diagnostics</summary>

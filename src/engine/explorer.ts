@@ -25,6 +25,7 @@ export interface ExploreOptions {
 }
 
 interface Candidate {
+  control: NonNullable<ExploredAction['observation']>['control'];
   readOnly: boolean;
   prefix?: JourneyStep[];
   tag: string;
@@ -80,6 +81,12 @@ const COLLECT_SCRIPT = `(() => {
     else if (role && text && rows.filter((o) => o.role === role && o.text === text).length === 1) selector = 'role=' + role + '[name="' + text.replace(/"/g, '\\\\"') + '"]';
     else selector = cssPath(el);
     return {
+      control: tag === 'button' && !el.form ? 'button'
+        : tag !== 'input' || !['text','search'].includes(el.type) || el.readOnly ||
+            (el.autocomplete && el.autocomplete !== 'off') ? 'unsupported'
+        : !el.form ? 'input'
+        : el.form.method === 'get' && new URL(el.form.action, location.href).origin === location.origin &&
+          !el.form.querySelector('input[type=password],input[type=file]') ? 'search-form' : 'unsupported',
       tag, type, text, selector, role, readOnly: !!el.readOnly,
       href: tag === 'a' ? el.href : null,
       inForm: !!el.closest('form'),
@@ -225,6 +232,8 @@ export async function explore(
   await installWebSocketGuard(context, origin, allowMutations);
 
   const actions: ExploredAction[] = [];
+  const pages = new Set<string>();
+  let failedPages = 0;
   const seenActions = new Set<string>();
   const visited = new Set<string>();
   const queue: Array<{ url: string; depth: number }> = [{ url: startUrl, depth: 0 }];
@@ -251,7 +260,7 @@ export async function explore(
       let candidates: Candidate[];
       let pageUrl: string;
       const probe = await openPage(next.url).catch(() => undefined);
-      if (!probe) continue;
+      if (!probe) { failedPages++; continue; }
       try {
         pageUrl = probe.url();
         candidates = await probe.evaluate<Candidate[]>(COLLECT_SCRIPT);
@@ -260,6 +269,7 @@ export async function explore(
       }
       if (!isInScope(pageUrl, origin)) continue;
 
+      pages.add(pageUrl);
       for (const c of candidates) {
         if (Date.now() >= deadline) break;
         const cls = dependent && c.readOnly && c.tag === 'input' && ['','text','search'].includes(c.type)
@@ -293,6 +303,7 @@ export async function explore(
         tried += 1 + prefix.length;
 
         const seen: Seen[] = [];
+        let observation: ExploredAction['observation'];
         let page: Page | undefined;
         try {
           page = await openPage(next.url);
@@ -313,6 +324,8 @@ export async function explore(
             if (!live || live.inForm || live.type !== c.type || live.tag !== c.tag || live.text !== c.text ||
                 isDestructive(live.text)) throw new Error('Dependent control changed');
           }
+          // Compare locally and discard the page text. A change is only a review signal.
+          const before = await page.evaluate<string>('document.body.innerText');
           const t0 = Date.now();
           const open = new Map<object, Seen>();
           activeBlockedRecorder = (method, url) => {
@@ -336,6 +349,10 @@ export async function explore(
           page.on('requestfailed', done);
           await performAction(page, c, cls.sampleValues);
           await settle(() => open.size, 2000, cls.kind === 'input' ? { count: () => seen.length, withinMs: 900 } : undefined);
+          observation = {
+            control: c.control, requests: seen.length, navigated: page.url() !== pageUrl,
+            textChanged: before !== await page.evaluate<string>('document.body.innerText'),
+          };
           if (dependent && prefix.length < 3 && !c.inForm && page.url() === pageUrl &&
               (c.tag === 'button' || (c.tag === 'input' && ['','text','search'].includes(c.type))) &&
               seen.every(r=>r.method==='GET')) {
@@ -358,7 +375,8 @@ export async function explore(
         }
 
         const inScope = seen.filter((r) => isInScope(r.url, origin));
-        const action: ExploredAction = { ...base, ...summarize(inScope) };
+        const action: ExploredAction = { ...base, ...summarize(inScope), observation,
+          probeStatus: observation ? 'completed' : 'failed' };
         if (prefix.length) action.prefix = prefix;
         if (cls.sampleValues && c.tag !== 'select') action.activateInput = true;
         if (cls.sampleValues) action.sampleValues = cls.sampleValues;
@@ -370,5 +388,5 @@ export async function explore(
     await context.close();
   }
 
-  return { baseUrl: origin, exploredAt: new Date().toISOString(), actions };
+  return { baseUrl: origin, pages:[...pages], failedPages, truncated:Date.now() >= deadline || tried >= maxActions, exploredAt: new Date().toISOString(), actions };
 }

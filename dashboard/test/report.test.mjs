@@ -219,3 +219,33 @@ test('separates unsupported schedules from attempted but inconclusive trials', (
   assert.deepEqual(detection.outcomes.map(row => row.label),
     ['Unsupported', 'Unsupported', 'Inconclusive', 'Unusable baseline', 'Evaluated']);
 });
+
+test('bounded review ranks observed transitions without copying fixture data or treating links as checks', () => {
+  const baseUrl = 'http://127.0.0.1:8301';
+  const pageUrl = baseUrl+'/list';
+  const item = {kind:'input',pageUrl,async:true,httpMethod:'GET',probeStatus:'completed',requestUrlPattern:'/items',
+    selector:'#filter',label:'private',sampleValues:['private'],observation:{control:'input',textChanged:true,navigated:false,requests:1}};
+  const actions = [item,item,{...item,kind:'link'},{...item,pageUrl:'http://127.0.0.1:8302/'},
+    {...item,selector:'[name=private]'},{...item,probeStatus:'failed'},{...item,httpMethod:'POST'},
+    ...Array.from({length:20},(_,i)=>({...item,selector:'#key'+i,observation:{...item.observation,requests:2}}))];
+  const {review} = normalize({...explore,baseUrl,pages:[pageUrl],actions}).exploration;
+  assert.equal(review.candidates,21);
+  assert.equal(review.options.length,13);
+  assert.equal(review.navigation,1);
+  assert.equal(review.duplicates,1);
+  assert.equal(review.getCandidates,1);
+  assert.equal(review.options[0].path,'/items');
+  assert.doesNotMatch(JSON.stringify(review),/private|8302/);
+  assert.equal(normalize(explore).exploration.review.candidates,undefined);
+});
+
+test('page assertions cannot import as reliability or lose required secondary evidence', () => {
+  const check = {reason:'observed',status:'ok',replay:true,changed:false,matchedText:true,matchedAdditional:true};
+  const workflow = {source:'developer-supplied',discovered:0,attempted:3,replays:3,observed:3,
+    assertion:{kind:'page',expected:'Sky',also:'Blue'},reason:'observed',evaluation:'completed',checks:[check,check,check]};
+  const report = {findings:[],workflow};
+  assert.equal(normalize(report).detection.workflow.verified,true);
+  assert.throws(()=>normalize({...report,workflow:{...workflow,reliability:{}}}));
+  check.matchedAdditional = false;
+  assert.throws(()=>normalize(report));
+});

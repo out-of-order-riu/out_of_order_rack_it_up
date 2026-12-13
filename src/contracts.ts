@@ -155,6 +155,12 @@ export interface BrowserErrorEvent {
 }
 
 export interface ExploredAction {
+  observation?: {
+    control: 'input' | 'search-form' | 'button' | 'unsupported';
+    textChanged: boolean;
+    requests: number;
+    navigated: boolean;
+  };
   prefix?: JourneyStep[];
   /** Discovery required activation before text entry. */
   activateInput?: boolean;
@@ -178,6 +184,9 @@ export interface ExploredAction {
 }
 
 export interface ExploreResult {
+  pages?: string[];
+  failedPages?: number;
+  truncated?: boolean;
   baseUrl: string;
   exploredAt: string;
   actions: ExploredAction[];

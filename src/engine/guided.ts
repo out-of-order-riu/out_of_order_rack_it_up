@@ -96,19 +96,21 @@ export function guidedEvidence(run: Pick<RunResult,'execution'|'screenshotPath'|
     event.status !== undefined && event.status >= 200 && event.status < 300 &&
     event.index >= Number(meta?.diagnostics?.targetStart);
   const visible = plan.outcome.visibleOnly === true;
+  const detail = meta?.diagnostics?.diagnostic;
   const reason = !meta?.replayCompleted || meta.status !== 'ok' ? 'replay-failed'
     : !visible && !matched ? 'request-missing-or-ambiguous'
     : meta.diagnostics?.matchedText !== true && (visible || meta.diagnostics?.changed !== true) ? 'outcome-not-observed'
-    : plan.outcome.also && meta.diagnostics?.matchedAdditional !== true ? 'outcome-not-observed'
-    : index >= 0 && meta.diagnostics?.changed !== true ? 'outcome-not-observed' : 'observed';
+    : plan.outcome.also && meta.diagnostics.matchedAdditional !== true ? 'outcome-not-observed'
+    : index >= 0 && meta.diagnostics.changed !== true ? 'outcome-not-observed' : 'observed';
   return {reason, matchedText:meta?.diagnostics?.matchedText, matchedAdditional:meta?.diagnostics?.matchedAdditional,
     diagnostic:meta?.failureReason?.includes('Outcome already present') ? 'expected-text-already-present'
+      : meta?.failureReason?.includes('Ambiguous initial result') ? 'ambiguous-initial-result'
       : meta?.failureReason?.includes('strict mode violation') ? 'ambiguous-control'
       : meta?.failureReason?.includes('waitForLoadState') ? 'page-did-not-settle'
       : meta?.failureReason?.includes('waitFor: Timeout') ? 'control-not-visible'
       : meta?.failureReason?.includes('Page redirected') ? 'page-redirected-check-session'
       : meta?.failureReason?.includes('Page load failed') ? 'page-load-failed'
-      : meta?.diagnostics?.diagnostic,
+      : typeof detail === 'string' ? detail : undefined,
     previousObserved:meta?.diagnostics?.previousObserved,
     blockedMutation:!!meta?.diagnostics?.blockedUnauthorizedMutation, replay: meta?.replayCompleted === true, step: meta?.diagnostics?.step,
     status: meta?.status, requestStatus:event?.status, requestStep:event?.stepIndex,
