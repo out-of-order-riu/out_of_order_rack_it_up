@@ -68,7 +68,9 @@ export function parseGuided(pageUrl: string, raw: string) {
   const byText = !!spec.expect && typeof spec.expect === 'object' && !['id','class','dialogClass'].some(k => k in (spec.expect as object));
   const additional = !!spec.expect && typeof spec.expect === 'object' && 'alsoText' in spec.expect;
   check(!additional || !paired, 'Paired checks require a single output');
-  const expect = record(spec.expect, [visibleOnly ? 'visibleOnly' : 'path', ...(byText ? [] : [key]), 'text', ...(additional ? ['alsoText'] : [])]);
+  const failing = !!spec.expect && typeof spec.expect === 'object' && 'failureNotText' in spec.expect;
+  check(!failing || (!visibleOnly && !paired), 'failureNotText needs a final-step GET and no paired check');
+  const expect = record(spec.expect, [visibleOnly ? 'visibleOnly' : 'path', ...(byText ? [] : [key]), 'text', ...(additional ? ['alsoText'] : []), ...(failing ? ['failureNotText'] : [])]);
   check(!visibleOnly || expect.visibleOnly === true, 'Visible-only checks require explicit opt-in');
   const path = visibleOnly ? '' : expect.path;
   check(typeof path === 'string' && (visibleOnly || /^\/[A-Za-z0-9_-][A-Za-z0-9_/-]{0,127}$/.test(path)),
@@ -84,6 +86,8 @@ export function parseGuided(pageUrl: string, raw: string) {
   return {journey, ...(reviewed ? {reviewed:true} : {}), outcome:{...(paired ? {previousText:text(spec.previousText)} : {}),path,
     ...(visibleOnly ? {visibleOnly:true} : {}),
     ...(additional ? {also:{selector:textLocator(expect.alsoText),text:text(expect.alsoText)}} : {}),
+    // After the final GET is made to fail, this text (e.g. an empty-state message) must not be shown.
+    ...(failing ? {failureNotText:text(expect.failureNotText)} : {}),
     selector:byText ? textLocator(expect.text) : locator(expect), text:text(expect.text),
     ...(searchForm ? {readOnlySearchForm:true} : {})}};
 }

@@ -192,3 +192,14 @@ describe('P1 #8: Composite request identity, redaction, and ambiguity detection'
     expect(report.missingFromPerturbed.length).toBe(1);
   });
 });
+
+describe('volatile query values', () => {
+  it('ignores machine-generated values but keeps typed ones', async () => {
+    const { normalizeRequestUrl } = await import('../src/detect/requestIdentity.js');
+    expect(normalizeRequestUrl('/api/album?seed=0.4031298&q=neon')).toBe(normalizeRequestUrl('/api/album?q=neon&seed=0.9912345'));
+    expect(normalizeRequestUrl('/api/album?name=Neon&seed=0.8296580668318783-0')).toBe(normalizeRequestUrl('/api/album?name=Neon&seed=0.1234567890123-0'));
+    expect(normalizeRequestUrl('/a?_=1797128074659')).toBe(normalizeRequestUrl('/a?_=1797128099751'));
+    expect(normalizeRequestUrl('/api/album?q=neon')).not.toBe(normalizeRequestUrl('/api/album?q=sky'));
+    expect(normalizeRequestUrl('/a?page=2')).not.toBe(normalizeRequestUrl('/a?page=3'));
+  });
+});

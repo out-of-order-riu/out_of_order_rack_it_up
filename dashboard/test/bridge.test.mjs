@@ -270,3 +270,32 @@ test('only confirmed single read-only checks become declarations', () => {
   for (const url of ['https://example.com',target+'?q=1',target+'#hash'])
     assert.throws(()=>reviewedPlan(url,review));
 });
+
+test('operator storage state reaches scans and guided runs but never comes from a request', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'outoforder-session-'));
+  const cliPath = join(root, 'cli.js');
+  const state = join(root, 'state.json');
+  await writeFile(cliPath, '');
+  await writeFile(state, '{}');
+  assert.throws(() => createBridge({ port: 0, outputRoot: root, cliPath, storageState: join(root, 'missing.json') }), /not found/);
+  const launches = [];
+  const bridge = createBridge({ port: 0, outputRoot: root, cliPath, storageState: state, spawnScan: (executable, args) => {
+    launches.push(args);
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = new EventEmitter(); child.stdin.end = () => {};
+    child.kill = () => child.emit('close', null);
+    setTimeout(() => child.emit('close', 1), 5);
+    return child;
+  } });
+  await bridge.listen();
+  const base = `http://127.0.0.1:${bridge.server.address().port}`;
+  const post = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    assert.equal((await post('/api/scans', { target: 'http://127.0.0.1:5173/', authorized: true, storageState: '/etc/passwd' })).status, 400);
+    assert.equal((await post('/api/scans', { target: 'http://127.0.0.1:5173/', authorized: true })).status, 202);
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal((await post('/api/guided-runs', { target: 'http://127.0.0.1:5173/', authorized: true, preset: 'accessibility' })).status, 202);
+    for (const args of launches) assert.deepEqual(args.slice(-2), ['--storage-state', resolve(state)]);
+    assert.equal(launches.length, 2);
+  } finally { await bridge.close(); await rm(root, { recursive: true, force: true }); }
+});

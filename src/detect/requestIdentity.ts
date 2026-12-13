@@ -54,6 +54,11 @@ function redactMalformedUrl(rawUrl: string): string {
   return `${redactInlineSecrets(base)}?${redactedPairs.join('&')}`;
 }
 
+// Machine-generated values (random seed, epoch cache-buster, UUID) differ on every replay and
+// must not make an otherwise identical request look new. Typed or fixed values never match.
+// shortcut: shape-based, so a UUID-valued id collapses across items; upgrade to cross-replay diffing.
+const VOLATILE_VALUE = /^(0?\.\d{6,}(?:-\d+)?|\d{10}|\d{13}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
 /**
  * Redacts sensitive query parameter values and userinfo, and normalizes query ordering.
  *
@@ -74,7 +79,7 @@ export function normalizeRequestUrl(rawUrl: string): string {
     const params = Array.from(parsed.searchParams.entries())
       .map(([k, v]): [string, string] => [
         k,
-        SENSITIVE_KEY_PATTERN.test(k) ? '<REDACTED>' : redactInlineSecrets(v),
+        SENSITIVE_KEY_PATTERN.test(k) ? '<REDACTED>' : VOLATILE_VALUE.test(v) ? '<volatile>' : redactInlineSecrets(v),
       ])
       .sort(([aKey, aVal], [bKey, bVal]) => {
         const keyCmp = aKey.localeCompare(bKey);

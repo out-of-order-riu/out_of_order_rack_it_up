@@ -244,7 +244,10 @@ async function guidedReportFiles(job) {
   return files;
 }
 
-export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spawn, timeoutMs = 8 * 60_000, outputRoot = runsRoot, cliPath = cli } = {}) {
+export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spawn, timeoutMs = 8 * 60_000, outputRoot = runsRoot, cliPath = cli, storageState = process.env.OUTOFORDER_STORAGE_STATE } = {}) {
+  // Operator-chosen private session for authenticated fixtures; never taken from a web request.
+  if (storageState && !existsSync(storageState)) throw new Error('OUTOFORDER_STORAGE_STATE file not found.');
+  const sessionArgs = storageState ? ['--storage-state', resolve(storageState)] : [];
   const jobs = new Map();
   let active;
   let activeChild;
@@ -307,7 +310,7 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
         try {
           await mkdir(directory, { recursive: true });
           await stat(cliPath);
-          const args = [cliPath, 'scan', target, '--detect', '--out', directory, ...extraArgs];
+          const args = [cliPath, 'scan', target, '--detect', '--out', directory, ...extraArgs, ...(preset === 'standard' ? sessionArgs : [])];
           const child = spawnScan(process.execPath, args, { cwd: engineRoot, shell: false, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: scannerEnvironment() });
           activeChild = child;
           job.state = 'running';
@@ -376,7 +379,7 @@ export function createBridge({ port = 5175, host = '127.0.0.1', spawnScan = spaw
         }
         try {
           await stat(cliPath);
-          const args = [cliPath, ...extraArgs];
+          const args = [cliPath, ...extraArgs, ...sessionArgs];
           const child = spawnScan(process.execPath, args, { cwd: engineRoot, shell: false, stdio: [workflowInput ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env: scannerEnvironment() });
           if (workflowInput) {
             child.stdin.on('error', () => { job.inputFailed = true; });

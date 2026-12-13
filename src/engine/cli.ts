@@ -284,6 +284,7 @@ program.command('guided <url>')
       const checks: ReturnType<typeof guidedEvidence>[] = [];
       const observations: ReturnType<typeof pairEvidence>[] = [];
       const trials: {status?:string; applied:boolean; screenshot:string}[] = [];
+      const shownOnFailure: boolean[] = [];
       const report = opts.evaluate ? await runDetectionEngine({baseUrl:url,exploredAt:new Date().toISOString(),actions:[]},
         async (journey,p,context) => {
           const run = await runner(journey,p,context);
@@ -306,6 +307,8 @@ program.command('guided <url>')
           } else {
             trials.push({status:run.execution?.status,applied:run.execution?.perturbationApplied === true,
               screenshot:run.screenshotPath});
+            if (plan.outcome.failureNotText && run.execution?.perturbationApplied === true && run.execution.status === 'ok')
+              shownOnFailure.push(run.visibleText.includes(plan.outcome.failureNotText));
           }
           return run;
         }, {
@@ -333,6 +336,8 @@ program.command('guided <url>')
         mode:pair?'reorder':'abort',
         ...(pair ? {observations, clientEpoch:pair.epoch, parameter:pair.parameter,
           expected:plan.outcome.text, previous:plan.outcome.previousText, inputs:pair.values} : {}),
+        ...(plan.outcome.failureNotText && shownOnFailure.length ? {failureCheck:{text:plan.outcome.failureNotText,
+          status:shownOnFailure.some(Boolean) ? 'violated' : 'passed'}} : {}),
         trials, ineligible:detail?.ineligiblePerturbations ?? 0, comparisons:detail?.completedComparisons ?? 0,
         status:detail?.disposition === 'evaluated' && detail.completedComparisons > 0 ? 'evaluated':'inconclusive',
       } : undefined;

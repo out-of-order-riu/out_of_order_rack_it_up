@@ -354,7 +354,11 @@ function workflowSummary(value: unknown, path: string) {
         (epoch===undefined?'live browser date':'repeatable browser date')+
         ' · verified reversals '+reversed.length+' · earlier result shown '+stale+' times · response order';
     }
-    return {status,comparisons,trials,summary,intermediate,deliveries,ineligible:count(info.ineligible,p)};
+    const failureCheck = info.failureCheck === undefined ? undefined : field(info,'failureCheck',p,(v,q)=>{
+      const c = object(v,q);
+      return {text:field(c,'text',q,string), status:field(c,'status',q,choice('passed','violated'))};
+    });
+    return {status,comparisons,trials,summary,intermediate,deliveries,ineligible:count(info.ineligible,p),failureCheck};
   });
   const shots = checks.flatMap(c=>c.screenshot?[c.screenshot]:[]);
   reliability?.trials.forEach((trial,i)=>{
