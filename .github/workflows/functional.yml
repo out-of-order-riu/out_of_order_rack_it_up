@@ -1,0 +1,26 @@
+name: Functional checks
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  local-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm --prefix dashboard ci
+      - run: node node_modules/playwright/cli.js install --with-deps chromium --only-shell
+      - run: npm run build
+      - run: npm --prefix dashboard run build
+      - run: npm test -- tests/guided.test.ts tests/explorer.test.ts
+      - run: npm --prefix dashboard test
+      - run: node test/review-live.mjs
+        working-directory: dashboard
