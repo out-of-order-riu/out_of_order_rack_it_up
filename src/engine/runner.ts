@@ -951,6 +951,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               const step = steps[i];
               if (!step?.selector) throw new Error('Missing guided selector');
               const target = pg.locator(step.selector);
+              // A client-rendered page can create its first control seconds after load; later steps stay strict.
               await target.waitFor({state:'visible', timeout: i === 0 ? 10_000 : 3000});
               const info = await target.evaluate((el: {
                 textContent:string; id:string; tagName:string; type:string; autocomplete:string; readOnly:boolean;

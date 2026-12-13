@@ -36,6 +36,8 @@ jobs:
       - run: npm --prefix dashboard run build
       # Isolate suites that write runs/findings.json.
       - run: npm test -- --no-file-parallelism
+      - run: node dashboard/test/latest-query.mjs
+      - run: node dashboard/test/hash-route-cli.mjs
       - run: npm --prefix dashboard test
       - name: Dashboard browser tests (optional saved React, checkout and milestone imports skip without fixtures)
         run: npm --prefix dashboard run test:browser
