@@ -50,7 +50,9 @@ function formatRecordedMeta(sampleId: string | null) {
   if (!entry) return 'No recorded sample mapped';
   const revision = entry.revision ? entry.revision.slice(0, 7) : 'unknown';
   const date = entry.recordedAt ?? 'date unknown';
-  return `SAVED / RECORDED · ${entry.kind.toUpperCase()} · source: ${entry.source} · revision: ${revision} · recorded: ${date}`;
+  return entry.kind === 'v1'
+    ? `SAVED / RECORDED · V1 · demo · scope checked ${entry.scopeCheckedAt.slice(0, 10)} · run revision unknown`
+    : `SAVED / RECORDED · V2 · ${entry.source} · revision ${revision} · summary ${date}`;
 }
 
 function Illustration() {
@@ -494,11 +496,17 @@ export function Showcase({ mode }: { mode: 'local' | 'hosted' }) {
               Route <code>{route}</code> is unavailable in this showcase. Showing overview instead.
             </p>
           )}
-          <h1>When the last reply wins</h1>
+          <h1>Catch timing bugs before users do.</h1>
           <p className="show-lead">
-            OutOfOrder catches race conditions and async UI failures by testing how web pages
-            handle reordered, duplicated, or failed network responses.
+            A shopper types “react”. A slower reply for “re” replaces the right results.
+            OutOfOrder checks whether changing response order breaks a rule your app should keep.
           </p>
+          <div className="show-actions">
+            <a className="primary-demo" href="#demo/stale-search">Try Stale Search →</a>
+            <span className="show-muted">Interactive illustration · no install or account</span>
+          </div>
+          <p className="show-muted">Compare buggy and patched behavior, then open a recorded report.
+            Real QA runs stay in the local workspace.</p>
 
           <div className="show-scenarios">
             {catalog.scenarios.map(item => {
@@ -520,11 +528,7 @@ export function Showcase({ mode }: { mode: 'local' | 'hosted' }) {
                   <p>{copy?.summary}</p>
                   <p className="show-card-meta">{formatRecordedMeta(item.v1)}</p>
                   <div className="show-card-actions">
-                    {item.interactive ? (
-                      <a className="primary-demo" href={`#demo/${item.id}`}>
-                        Try Stale Search →
-                      </a>
-                    ) : (
+                    {!item.interactive && (
                       <p className="show-muted">{copy?.unavailableNote}</p>
                     )}
                     {item.v1 ? (
@@ -554,6 +558,18 @@ export function Showcase({ mode }: { mode: 'local' | 'hosted' }) {
             <p className="show-card-meta">{formatRecordedMeta('calibration')}</p>
             <div className="show-footer-links">
               <a href="#v2/calibration">V2 calibration · Developer Preview →</a>
+            </div>
+          </section>
+          <section className="show-panel">
+            <h2>What the checks found</h2>
+            <p>RaceBench · 19 labelled bugs · 16 Dec 2026 · 402b285</p>
+            <p>With application rules, 14–19 of 19 bugs were confirmed across six configurations.
+              Without them, each confirmed 4 of 19. Two assisted configurations also reported one extra finding each.</p>
+            <p className="show-muted">Synthetic calibration only. In V1 Explorer, inspect individual findings and export evidence locally.
+              V2 checks declared request pairs. The optional Adaption planner suggests manual follow-up checks after consent.</p>
+            <div className="show-footer-links">
+              <a href="https://github.com/out-of-order-riu/out_of_order_rack_it_up" rel="noreferrer">Source and local setup ↗</a>
+              <span>out-of-order-riu · MIT</span>
             </div>
           </section>
         </>

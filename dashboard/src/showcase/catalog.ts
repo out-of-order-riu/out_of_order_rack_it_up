@@ -27,7 +27,7 @@ export const catalog = {
   ],
   samples: [
     ...Object.entries(bundles).map(([id, data]) => ({
-      id, kind: 'v1', source: 'demo', revision: null, recordedAt: data.scope.verifiedAt,
+      id, kind: 'v1', source: 'demo', revision: null, recordedAt: null, scopeCheckedAt: data.scope.verifiedAt,
       files: [...names, ...Object.keys(data.images)],
     })),
     { id: 'calibration', kind: 'v2', source: 'calibration', revision: '402b2858b96aaa4c39863e2fa1fa03ebb5bddfb4',

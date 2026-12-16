@@ -228,7 +228,10 @@ body:has(> #root > .ooo-show) {
   display: inline-block;
   background: #67a6ff;
   color: #0b1117;
-  font: 600 .84rem/1.3 inherit;
+  font-family: inherit;
+  font-size: .9rem;
+  font-weight: 600;
+  line-height: 1.4;
   padding: .6rem .95rem;
   border: 1px solid #67a6ff;
   cursor: pointer;
