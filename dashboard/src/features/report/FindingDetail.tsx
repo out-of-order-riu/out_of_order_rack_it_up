@@ -41,10 +41,11 @@ export function FindingDetail({ finding, images = {} }: { finding: Finding; imag
       <p>{nextStep}</p>
       <p>Rules · {finding.rules.length ? finding.rules.join(', ') : 'Unavailable'}</p>
       {'source' in regression ? <>
-        <p>Regression export · Paper &amp; Grain demo only. Run in an authorized isolated test environment.</p>
+        <p><strong>Supported regression export</strong> · Paper &amp; Grain demo only. Run in an authorized isolated test environment.</p>
         <button type="button" onClick={download}>Download Playwright test</button>
         <details><summary>Preview generated test</summary><pre>{regression.source}</pre></details>
-      </> : <p>Regression export · Unavailable: {regression.reason} Return to the report and use <strong>Export for Coding Agent</strong> to share reviewed evidence as Markdown or JSON. The export covers the whole report.</p>}
+        <p className="muted">Need a general non-executable evidence brief instead? Return to the report and use <strong>Export for Coding Agent</strong> (Markdown or JSON).</p>
+      </> : <p><strong>Regression export</strong> · Unavailable: {regression.reason} Return to the report and use <strong>Export for Coding Agent</strong> to share reviewed evidence as Markdown or JSON. The general evidence export covers the whole report without implying an executable test.</p>}
     </div>
     <div className="detail-grid">
       <section className="panel">

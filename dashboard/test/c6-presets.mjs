@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 import { startDemo } from '../../demo-app/src/server.mjs';
 import { createBridge, scannerEnvironment } from '../server/bridge.mjs';
 
+const dashboardDir = fileURLToPath(new URL('..', import.meta.url));
 Object.assign(process.env, scannerEnvironment());
 const bridge = createBridge();
 const cases = [
@@ -17,7 +19,7 @@ const cases = [
 function execute(file, origin) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['node_modules/playwright/cli.js', 'test', 'test/' + file.split(/[\\/]/).at(-1),
-      '--reporter=line', '--workers=1'], { cwd: process.cwd(), env: { ...scannerEnvironment(), TARGET_URL: origin }, shell: false });
+      '--reporter=line', '--workers=1'], { cwd: dashboardDir, env: { ...scannerEnvironment(), TARGET_URL: origin }, shell: false });
     let output = '';
     child.stdout.on('data', chunk => { output += chunk; });
     child.stderr.on('data', chunk => { output += chunk; });
@@ -28,19 +30,19 @@ function execute(file, origin) {
 let ui, browser;
 try {
   await bridge.listen();
-  ui = await preview({ preview: { host: '127.0.0.1', port: 5174, strictPort: true } });
+  ui = await preview({ root: dashboardDir, preview: { host: '127.0.0.1', port: 5174, strictPort: true } });
   browser = await chromium.launch();
   for (let pass = 1; pass <= 2; pass++) {
     for (const scenario of cases) {
       const buggy = await startDemo({ port: 0, fixed: false, enableReset: scenario.preset === 'demo-disposable' });
       const fixed = await startDemo({ port: 0, fixed: true, enableReset: scenario.preset === 'demo-disposable' });
-      const file = join(process.cwd(), 'test', 'c6-' + scenario.suffix + '-' + pass + '.generated.spec.ts');
+      const file = join(dashboardDir, 'test', 'c6-' + scenario.suffix + '-' + pass + '.generated.spec.ts');
       try {
         for (const [mode, demo] of [['buggy', buggy], ['fixed', fixed]]) {
           const page = await browser.newPage();
           try {
             await page.goto('http://127.0.0.1:5174/');
-            await page.getByRole('combobox', { name: 'Scan mode' }).selectOption(scenario.preset);
+            await page.getByRole('combobox', { name: 'Automatic preset' }).selectOption(scenario.preset);
             await page.getByRole('textbox', { name: /target/i }).fill(demo.origin + scenario.path);
             await page.getByRole('checkbox', { name: /authorized to scan/i }).check();
             if (scenario.preset === 'demo-disposable') {
@@ -48,7 +50,7 @@ try {
               await page.getByRole('checkbox', { name: /dedicated disposable demo/i }).check();
             }
             await page.getByRole('button', { name: 'Run Scan' }).click();
-            await page.locator('.report-meta').getByText(/Completed/i).waitFor({ timeout: 10 * 60_000 });
+            await page.locator('.report-meta').getByText(/Run status · Completed/i).waitFor({ timeout: 10 * 60_000 });
             const job = [...bridge.jobs.values()].at(-1);
             assert.equal(job.state, 'completed');
             assert.equal(job.preset, scenario.preset);
