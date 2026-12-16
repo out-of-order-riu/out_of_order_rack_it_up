@@ -1,8 +1,17 @@
-import { appendFileSync, writeFileSync } from 'node:fs';
-import { test as base, type Request, type Route } from '@playwright/test';
-import type { z } from 'zod';
+import { test as base, type Request, type Route, type Response, type Frame } from '@playwright/test';
+import { z } from 'zod';
 import { verifyTarget, isInScope } from '../../src/engine/scope.js';
-import { operations, settings, event } from './draft.js';
+import { OperationSchema, HTTP_METHODS, Slug, type Case } from '../../src/v2/domain/schemas.js';
+import { startLog } from './events.js';
+
+const selection = z.object({
+  operations: z.array(OperationSchema).length(2),
+  pair: z.object({ earlier: Slug, later: Slug }),
+}).refine(({ operations, pair }) =>
+  pair.earlier !== pair.later &&
+  [pair.earlier, pair.later].every(id => operations.some(op => op.id === id)) &&
+  operations.every(o => ['GET', 'HEAD'].includes(o.method) && !/[{}]/.test(o.path)),
+  'Expected a pair of distinct declared reads with literal paths');
 
 export { expect } from '@playwright/test';
 
@@ -10,46 +19,34 @@ type Fixture = {
   pending(id: string): Promise<void>;
   settled(): Promise<void>;
 };
-type Emit = (type: z.infer<typeof event>['type'], id: string, outcome?: 'passed' | 'failed') => void;
-
-// A Playwright worker runs a single test at a time.
-let record: Emit | undefined;
-
-function recorder(config: NonNullable<ReturnType<typeof settings>>): Emit {
-  const { file, ...attempt } = config;
-  writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
-  const start = performance.now();
-  let seq = 0;
-  return (type, id, outcome) => {
-    const line = event.parse({ ...attempt, schemaVersion: 1, seq: ++seq,
-      elapsedMs: performance.now() - start, type, id, outcome });
-    appendFileSync(file, JSON.stringify(line) + '\n');
-  };
-}
-
 function signal() {
   let resolve!: () => void;
   const promise = new Promise<void>(done => { resolve = done; });
   return { promise, resolve };
 }
 
-const extended = base.extend<{ ooo: Fixture; oooOperations: z.infer<typeof operations> }>({
-  oooOperations: [{}, { option: true }],
-  ooo: async ({ context, baseURL, oooOperations }, use) => {
+export const test = base.extend<{ ooo: Fixture; oooCase: Pick<Case, 'operations' | 'pair'> | undefined }>({
+  oooCase: [undefined, { option: true }],
+  ooo: async ({ browser, context, baseURL, oooCase }, use) => {
     const target = await verifyTarget(baseURL ?? '', undefined);
     if (target.method !== 'localhost' || !target.origin) throw Error('Expected a loopback baseURL');
     const origin = target.origin;
-    const config = settings();
-    const pair = Object.entries(operations.parse(oooOperations)).map(([id, op]) => ({
-      id, op, seen: signal(), held: signal(), release: signal(), done: signal(),
+    const selected = selection.parse(oooCase);
+    const pair = [selected.pair.earlier, selected.pair.later].map(id =>
+      selected.operations.find(op => op.id === id)!).map(op => ({
+      id: op.id, op, seen: signal(), held: signal(), release: signal(), done: signal(),
       request: undefined as Request | undefined,
     }));
-    const order = config?.schedule === 'reverse' ? [...pair].reverse() : pair;
+    const log = startLog(browser.version());
+    const emit = log?.emit;
+    const routed = !!log && log.schedule !== 'native';
+    const order = log?.schedule === 'reverse' ? [...pair].reverse() : pair;
     const matches = (url: URL) => isInScope(url.href, origin) ? pair.filter(({ op }) =>
-      op.path === url.pathname && Object.entries(op.query).every(([key, value]) =>
+      op.path === url.pathname && Object.entries(op.query ?? {}).every(([key, value]) =>
         url.searchParams.getAll(key).length === 1 && url.searchParams.get(key) === value)) : [];
     const filter = (url: URL) => matches(url).length > 0;
-    const emit = config ? recorder(config) : undefined;
+    const refs = new Map<Request, { ref: string; op: string | null }>();
+    const responded = new Set<Request>();
     const stop = signal();
     let stopped = false;
     let failure: Error | undefined;
@@ -58,48 +55,73 @@ const extended = base.extend<{ ooo: Fixture; oooOperations: z.infer<typeof opera
       stopped = true;
       failure = Error(reason + ': ' + id);
       stop.resolve();
-      emit?.('failed', id);
     }
     function seen(request: Request) {
-      if (request.method() !== 'GET' || stopped) return;
-      const found = matches(new URL(request.url()));
+      if (stopped) return;
+      const url = new URL(request.url());
+      if (!isInScope(url.href, origin)) return;
+      const found = matches(url).filter(x => x.op.method === request.method());
       const item = found[0];
+      if (emit) {
+        const link = { ref: 'r' + refs.size, op: found.length === 1 ? item.id : null };
+        refs.set(request, link);
+        emit({ type: 'request', ...link, method: z.enum(HTTP_METHODS).parse(request.method()), path: url.pathname });
+      }
       if (!item) return;
       if (found.length > 1 || item.request) return fail(item.id, 'OPERATION_AMBIGUOUS');
       item.request = request;
-      emit?.('seen', item.id);
       item.seen.resolve();
+    }
+    function response(request: Request, status: number) {
+      const link = refs.get(request);
+      if (!link || responded.has(request) || stopped) return;
+      responded.add(request);
+      emit?.({ type: 'response', ...link, status });
+    }
+    function received(res: Response) {
+      response(res.request(), res.status());
+    }
+    function navigated(frame: Frame) {
+      if (!frame.parentFrame() && isInScope(frame.url(), origin)) {
+        emit?.({ type: 'navigation', path: new URL(frame.url()).pathname });
+      }
     }
     function finished(request: Request) {
       const item = pair.find(x => x.request === request);
-      if (!item || stopped) return;
-      emit?.('delivered', item.id);
-      item.done.resolve();
+      const link = refs.get(request);
+      if (link && !stopped) emit?.({ type: 'delivered', ...link });
+      item?.done.resolve();
     }
     function failed(request: Request) {
       const item = pair.find(x => x.request === request);
+      const link = refs.get(request);
+      if (link && !stopped) emit?.({ type: 'request-failed', ...link,
+        reason: request.failure()?.errorText === 'net::ERR_ABORTED' ? 'aborted-by-page' : 'network-failed' });
       if (item) fail(item.id, 'LOST_RESPONSE');
     }
     async function intercept(route: Route) {
       const item = pair.find(x => x.request === route.request());
       if (!item) return route.fallback();
+      const ref = refs.get(route.request())!.ref;
       try {
-        const response = await route.fetch({ maxRedirects: 0 });
+        const upstream = await route.fetch({ maxRedirects: 0 });
         try {
-          if (response.status() >= 300 && response.status() < 400) throw Error('Redirect');
-          await response.body();
+          response(route.request(), upstream.status());
+          if (upstream.status() >= 300 && upstream.status() < 400) throw Error('Redirect');
+          await upstream.body();
           if (!stopped) {
-            emit?.('held', item.id);
+            emit?.({ type: 'held', ref, op: item.id });
             item.held.resolve();
             await Promise.race([item.release.promise, stop.promise]);
           }
           if (stopped) return await route.abort();
-          emit?.('released', item.id);
-          await route.fulfill({ response });
+          emit?.({ type: 'released', ref, op: item.id });
+          await route.fulfill({ response: upstream });
         } finally {
-          await response.dispose();
+          await upstream.dispose();
         }
       } catch {
+        if (!stopped) emit?.({ type: 'request-failed', ref, op: item.id, reason: 'route-error' });
         fail(item.id, 'LOST_RESPONSE');
         await route.abort().catch(() => {});
       }
@@ -120,9 +142,14 @@ const extended = base.extend<{ ooo: Fixture; oooOperations: z.infer<typeof opera
     context.on('request', seen);
     context.on('requestfinished', finished);
     context.on('requestfailed', failed);
-    record = emit;
+    context.on('response', received);
+    const observe = (page: import('@playwright/test').Page) => page.on('framenavigated', navigated);
+    if (emit) {
+      context.pages().forEach(observe);
+      context.on('page', observe);
+    }
     try {
-      if (config) {
+      if (routed) {
         await context.route(filter, intercept);
         void schedule();
       }
@@ -131,38 +158,25 @@ const extended = base.extend<{ ooo: Fixture; oooOperations: z.infer<typeof opera
           const item = pair.find(x => x.id === id);
           if (!item) throw Error('Unknown operation: ' + id);
           await wait(item.seen.promise);
+          if (id.length <= 56) emit?.({ type: 'checkpoint', name: 'pending:' + id });
         },
-        settled: () => wait(Promise.all(pair.map(x => x.done.promise))),
+        async settled() {
+          await wait(Promise.all(pair.map(x => x.done.promise)));
+          emit?.({ type: 'checkpoint', name: 'settled' });
+        },
       });
       if (failure) throw failure;
     } finally {
-      record = undefined;
+      context.off('response', received);
+      context.off('page', observe);
+      for (const page of context.pages()) page.off('framenavigated', navigated);
       stopped = true;
       stop.resolve();
       context.off('request', seen);
       context.off('requestfinished', finished);
       context.off('requestfailed', failed);
-      if (config) await context.unroute(filter, intercept);
+      if (routed) await context.unroute(filter, intercept);
+      emit?.({ type: 'attempt-end' });
     }
-  },
-});
-
-// Keep Playwright's step implementation, options and skip method intact.
-const step = new Proxy(extended.step, {
-  apply(target, receiver, args) {
-    const [title] = args;
-    const emit = record;
-    if (!emit || !title.startsWith('ooo:assert:')) return Reflect.apply(target, receiver, args);
-    const id = title.slice('ooo:assert:'.length);
-    emit('step-start', id);
-    return target(...args as Parameters<typeof target>).then(
-      result => { emit('step-end', id, 'passed'); return result; },
-      error => { emit('step-end', id, 'failed'); throw error; },
-    );
-  },
-});
-export const test = new Proxy(extended, {
-  get(target, key, receiver) {
-    return key === 'step' ? step : Reflect.get(target, key, receiver);
   },
 });

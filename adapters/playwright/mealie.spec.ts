@@ -2,7 +2,13 @@ import { test, expect } from './index.js';
 
 const baseURL = 'http://127.0.0.1:19931';
 const search = (search: string) => ({ method: 'GET' as const, path: '/api/recipes', query: { search } });
-test.use({ baseURL, oooOperations: { searchA: search('apple'), searchB: search('banana') } });
+test.use({
+  baseURL,
+  oooCase: {
+    operations: [{ id: 'search-a', ...search('apple') }, { id: 'search-b', ...search('banana') }],
+    pair: { earlier: 'search-a', later: 'search-b' },
+  },
+});
 
 test('latest recipe query', async ({ page, ooo }) => {
   await page.goto('/login');
@@ -16,9 +22,9 @@ test('latest recipe query', async ({ page, ooo }) => {
   await expect(page.getByText('Apple Tart', { exact: true }).first()).toBeVisible();
   const start = performance.now();
   await field.fill('apple');
-  await ooo.pending('searchA');
+  await ooo.pending('search-a');
   await field.fill('banana');
-  await ooo.pending('searchB');
+  await ooo.pending('search-b');
   await ooo.settled();
   console.log('search ms', Math.round(performance.now() - start), await page.evaluate(async () => ({
     workers: (await navigator.serviceWorker.getRegistrations()).length,

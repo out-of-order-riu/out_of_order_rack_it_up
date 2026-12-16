@@ -5,7 +5,7 @@ const server = createServer((req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res.end(req.url);
 });
-const op = (q: string) => ({ method: 'GET' as const, path: '/search', query: { q } });
+const op = (q: string) => ({ id: q, method: 'GET' as const, path: '/search', query: { q } });
 test.use({
   baseURL: async ({}, use) => {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -14,7 +14,8 @@ test.use({
     await use('http://127.0.0.1:' + address.port);
     server.close();
   },
-  oooOperations: { a: op('a'), b: op('b') },
+  // Manifest order is deliberately different from the declared pair.
+  oooCase: { operations: [op('b'), op('a')], pair: { earlier: 'a', later: 'b' } },
 });
 
 test('only declared requests participate', async ({ page, ooo }) => {
@@ -32,7 +33,7 @@ test('only declared requests participate', async ({ page, ooo }) => {
   await ooo.settled();
   await test.step('ooo:assert:contents', async () => {
     expect(await Promise.all([a, b])).toEqual(['/search?q=a', '/search?q=b']);
-    if (process.env.OUTOFORDER_SCHEDULE) {
+    if (['forward', 'reverse'].includes(process.env.OUTOFORDER_SCHEDULE ?? '')) {
       expect(order.filter(q => q === '?q=a' || q === '?q=b')).toEqual(
         process.env.OUTOFORDER_SCHEDULE === 'reverse' ? ['?q=b', '?q=a'] : ['?q=a', '?q=b']);
     } else {
