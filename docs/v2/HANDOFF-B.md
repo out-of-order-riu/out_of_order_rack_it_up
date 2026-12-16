@@ -1,60 +1,72 @@
 # V2 handoff: Person B (evaluation and evidence)
 
-**Branch:** `f-V2Evaluation` (local, not committed)
+**Branch:** work on `v2-eval` (Person A's integration branch), touching B-owned paths only.
 **Updated:** 16 Dec 2026
 
-## Stage status
+## Status
 
-| Stage | Item | Status |
+Person B's code is written through Stage 3. **No gate is passed yet.** Each gate still needs Person A's work, or a team decision that only the team can make.
+
+| Stage | B item | Status |
 |---|---|---|
-| 0 | Protocol, [protocol.md](protocol.md) | Done, draft for sign-off |
-| 0 | Schemas, `src/v2/domain/schemas.ts` | Done, **awaiting Person A sign-off** |
-| 0 | Failure codes, `src/v2/domain/failureCodes.ts` | Done (30 codes) |
-| 0 | Harness: Mealie pair | Done: 3/3 on each side, see [harness README](../../harness/v2-ground-truth/README.md) |
-| 0 | Harness: second, unrelated pair | **Open**: no candidate passed screening |
-| 1 | Adjudicator, `src/v2/domain/adjudicate.ts` | Done |
-| 1 | Invalid-control tests | Done |
-| 1 | Evidence store, `src/v2/evidence/store.ts` | Done |
-| 1 | Sanitized projection, `src/v2/projections/report.ts` | Done |
+| 0 | Protocol, [protocol.md](protocol.md) | Done; amended (§5 session window, §6 fix verification) |
+| 0 | Schemas and 30 failure codes | Done. A's adapter imports them unchanged; **sign-off is A's** |
+| 0 | Harness: Mealie dialog pair | Done: 3/3 on each side |
+| 0 | Harness: second, unrelated pair | **Open.** Six candidates screened, none fits ([README](../../harness/v2-ground-truth/README.md#the-second-pair-screening-so-far)) |
+| 1 | Adjudicator, invalid-control tests, evidence store, sanitized projection | Done |
+| 1 | Cross-check with A's adapter | Done: A's real event logs are valid under B's rules ([conformance](../../harness/v2-ground-truth/README.md#adapter-conformance-cross-check-with-person-as-adapter)) |
+| 2 | SQLite ledger, `src/v2/ledger/ledger.ts` | Done |
+| 2 | Leases, interrupted-job recovery | Done (in the ledger) |
+| 2 | Read-only MCP tool handlers, `src/v2/mcp/tools.ts` | Done; transport is A's |
+| 3 | Approval digest and grants, `src/v2/domain/approval.ts` | Done |
+| 3 | History diff, `src/v2/domain/history.ts` | Done; fix-verification mode added to the adjudicator |
+| 3 | Privacy tests on every projection | Done: report projection and all 8 MCP tools |
+| 4–5 | Sealed evaluation, grading audit, rollback policy | Not started. Needs a release candidate and outside maintainers |
 
-**Neither gate is passed.**
-- **Stage 0** still needs Person A's signature on the schemas and the second pair.
-- **Stage 1** also needs Person A's adapter and coordinator, run end to end against both pairs. Nothing here has seen a real adapter event yet; all adjudicator input so far is synthetic test data.
+## Review of A's adapter (`adapters/playwright`, `0.0.0-stage.0`)
 
-The Stage 1 code was written ahead of the Stage 0 sign-off because the user explicitly asked for it. If the signed schemas change, the adjudicator and its tests change with them.
+**Contract conformance passes.** The adapter imports B's `EventSchema` and `OperationSchema` directly. Its real logs from `local.spec.ts` (all 5 roles) and `mealie.spec.ts` (native, control, treatment) pass `assessAttempt`.
 
-## What Person A codes against
+**Needed before the Stage 1 gate (A's items):**
+1. **Wrong Mealie flow.** `mealie.spec.ts` uses the home-page search, which is stale under reversal on 3.31.0 *and* 3.32.0 (3/3 each, independently checked). It is not a buggy/fixed pair. Switch the spec to the global search dialog: open it with `#input-v-0-4`, then type into `#arrow-search`. That is the flow the frozen label covers.
+2. **No sham schedule.** The protocol's sham role (§3–4) can't run: the environment accepts only `native`, `forward` and `reverse`.
+3. **No render signal.** In a reverse attempt, the earlier reply is released as soon as the later one is delivered. Add a way for the test to mark the later result as visible, emitted as `checkpoint` with the case's `renderSignal`. Until then, a case that declares `renderSignal` is always `LATER_NOT_RENDERED`.
+4. **Timing fields ignored.** `timing.releaseGapMs` and `timing.pendingTimeoutMs` have no effect. If the later read is never issued, the attempt hangs until the test times out (`ATTEMPT_TIMEOUT`) instead of giving `NO_OVERLAP`.
+5. **Repository imports.** The adapter imports `../../src/...` and `../../src/engine/scope.js`, so it isn't publishable on its own yet. Fine for the spike.
 
-- **Event log:** one NDJSON line per event, matching `EventSchema`. `seq` starts at 0 with no gaps, and `t` never decreases. The log starts with `attempt-start` and ends with `attempt-end`.
-  - `request.op` is the matched declared operation, or `null` if none matched.
-  - Every `held`, `released`, `response`, `delivered` and `request-failed` event follows its `request`, with the same `ref` and `op`.
-- **Render signal:** emitted as a `checkpoint` whose `name` is the case's `renderSignal`.
-- **Attempt record:** matches `AttemptSchema`. Assertion results come from the runner's report (`test.assertions` are step titles `ooo:assert:<id>` with the prefix removed). `failedOutsideAssertions` is true when the test failed outside those steps.
-- **Runner exit:** Playwright's exit 1 means the test failed, which is normal. Any other non-zero exit, a signal or no exit code at all is `WORKER_CRASHED`.
-- **Order matters:** `adjudicateCase` needs the attempts in execution order, and the confirmation pairs must alternate (pair 0 runs its control first).
-- **Storage:** use `openEvidenceStore(absoluteRoot)`, then `writeAttempt(attempt, meta)` with an increasing `sequence`, then `writeVerdict`. Evidence is write-once.
-- **Display:** anything shown to a user goes through `projectCaseReport`.
+## What A's coordinator calls
 
-## Commands and results (Node 24.15.0)
+| Moment | Call |
+|---|---|
+| Job start | `ledger.createJob({ project, planDigest, requestKey })` (dedup), then `store.writeCase(jobId, case)` before any attempt |
+| Plan digest | `planDigest({ case, testFileSha256, configSha256, adapterVersion })`; check approval with `checkGrant(grant, { project, caseId, planDigest, origin, now })` |
+| Fixture | `ledger.acquireLease`, then `heartbeat` while running, then `releaseLease(…, 'verified' \| 'failed')`. An expired lease or failed cleanup quarantines the fixture |
+| Each attempt | `store.writeAttempt(attempt, meta)` and `ledger.recordAttempt(…)` with the same `sequence`; job state through `ledger.transition` |
+| Case end | `adjudicateCase({ …, end: ledger.jobEnd(jobId), verifyFix })`, then `store.writeVerdict` and `ledger.recordVerdict` |
+| Coordinator start | `ledger.recoverInterrupted()`; adjudicate those jobs with `end: 'interrupted'` |
+| MCP / CLI / dashboard | `callTool(ctx, name, input)` from `src/v2/mcp/tools.ts`; reports via `projectCaseReport` |
+
+## Commands and results (Node 24.15.0, 16 Dec 2026)
 
 | Command | Result |
 |---|---|
-| `npx vitest run tests/v2` | 70/70 pass |
-| `npm run lint` | clean |
-| `npm run typecheck` | clean |
-| `npm run build` | clean; emits `dist/v2/{domain,evidence,projections}` |
-| `npx vitest run` (full root suite) | 299/300. The one failure, `tests/bindingsConfig.test.ts` (real-browser Paper & Grain bindings test), also fails on a clean `main` checkout (0032ebe), so it predates V2 work. It passed on 15 Dec; likely environmental. |
-| Mealie harness, 4 runs × 3 trials | 3.31.0 reverse: stale 3/3. 3.32.0 reverse: correct 3/3. Forward: correct 3/3 on both. All 12 trials valid. |
+| `npx vitest run tests/v2` | 95/95 pass |
+| `npx eslint src/v2 tests/v2`, `npm run typecheck`, `npm run build` | clean |
+| Full root suite (`npx vitest run`) | 325/325 pass. `tests/bindingsConfig.test.ts` failed in earlier runs today, also on a clean `main`, while Docker containers were running. Treat it as timing-sensitive. |
+| Mealie dialog harness | 3.31.0 reverse stale 3/3; 3.32.0 reverse correct 3/3; forward correct 3/3 on both |
+| Mealie home-page harness | stale under reversal 3/3 on both versions |
+| Adapter conformance | all attempts valid (see above) |
 
 ## Known limits
 
-- Unmatched requests are counted and shown, but whether one could affect the assertion is not judged automatically (protocol §5).
-- First-attempt vs eventual success, and the `unevaluable` history comparison, need run history. They belong to Stage 2/3.
-- The `TARGET_NOT_AUTHORIZED` and `UNSUPPORTED_RUNNER` checks belong to the coordinator and doctor (Person A). `supportCode` covers only the family and operation checks.
-- The sanitizer is a pattern list ported from V1 and extended with emails, local paths and private IPs. The projection's allowlist is the real protection: raw paths, query values, commands and revisions are never copied.
+- Unmatched requests are counted and shown, but whether one could affect the assertion is not judged automatically.
+- History comparison relies on the per-job case snapshots. Jobs run before snapshots existed can't be compared.
+- First-attempt vs eventual success needs onboarding telemetry. That belongs to the Stage 4 evaluation, not here.
+- The sanitizer is a pattern list. The real protection is the allowlist: raw paths, query values, commands, revisions and test file paths are never copied out.
+- `node:sqlite` passes these tests on Node 24.15 on Windows. It hasn't yet been checked for packaging on macOS or Linux, or under crash-kill.
 
-## Next tasks for Person B
+## Next for B
 
-1. Find and label the second pair (criteria in the harness README), then add its harness.
-2. Once Person A's adapter exists, run the end-to-end Stage 1 gate on both pairs together.
-3. Stage 2: the SQLite ledger (`node:sqlite`), leases, interrupted-job handling, and the read-only MCP tool handlers.
+1. Second pair: the team picks one, or approves source builds of OpenMetadata `bef30f8^` and `bef30f8`. Write its label before running anything.
+2. When A's coordinator exists, run the Stage 1 gate end to end on both pairs.
+3. Stage 4: freeze metrics and grading. Outside maintainers own the held-out labels.
