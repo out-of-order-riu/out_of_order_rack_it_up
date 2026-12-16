@@ -13,6 +13,7 @@ import type { BackendEnvironment, InputOutputBinding } from '../contracts.js';
 import { explore } from './explorer.js';
 import { createRunner } from './runner.js';
 import { createLimiter, initToken, isInScope, isLocalHost, loadToken, verifyTarget, writeAuditLog } from './scope.js';
+import { registerTestCommands } from '../v2/cli/test.js';
 
 const program = new Command();
 const manifest = createRequire(import.meta.url)('../../package.json') as { version: string };
@@ -33,6 +34,7 @@ for (const [command, description] of Object.entries({
   });
 }
 program.name('outoforder').description('OutOfOrder async reliability scanner');
+registerTestCommands(program);
 
 program
   .command('init')

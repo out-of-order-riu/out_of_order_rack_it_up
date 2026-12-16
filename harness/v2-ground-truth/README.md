@@ -23,6 +23,47 @@ Recorded from the historical issue and the V1 milestone ([MEALIE_MILESTONE.md](.
   - v3.32.0 is **negative** under the same schedule.
   - The forward order is correct on both.
 
+### Frozen calibration label set (v1)
+
+[`labels/calibration-v1.json`](labels/calibration-v1.json), with digest `3958aeda2bd5e6dc03ca8af023e8279f48dcbe5e67be0ae81f5592a407e3cd0a`. It was written at 13:01:34 UTC on 16 Dec 2026 (file time and session log), before any of the four control cases existed or ran. The file's own `frozenAt` field says 13:30 UTC: that is a typo, left in place because changing it would change the frozen digest. Graded with `gradeRun` (grading version 1).
+
+**This set is calibration only, never held-out.** The same agent wrote the labels (as B) and the integrations (as A). It therefore does not meet the independence rule in `protocol.md` §9, and it says nothing about accuracy on unseen apps.
+
+| Case | Label | Expected disposition | What it checks |
+|---|---|---|---|
+| `mealie-331-search` | positive | confirmed, `results-show-latest` | real stale-search defect |
+| `mealie-332-search` | negative, counterpart | no-violation-observed (fix verification) | the real fix |
+| `search-buggy` | positive | confirmed | local page renders the last reply |
+| `search-fixed` | negative, counterpart | no-violation-observed | local page ignores superseded replies |
+| `control-abort` | negative | inapplicable, `EARLIER_CANCELLED_BY_APP` | the app aborts the earlier read itself, so reversal does not apply |
+| `control-no-overlap` | negative | inconclusive, `NO_OVERLAP` | the test waits for the first result before typing again, so nothing can be reordered |
+| `control-impatient` | negative | timing-sensitive | the page gives up on slow replies: delay alone breaks it, so the sham must catch it |
+| `control-unnamed` | negative | suspected | the stale result is caught by a check outside any named assertion step, so it is never scored |
+
+### Calibration results (16 Dec 2026)
+
+Run: `node harness/v2-ground-truth/calibration.mjs adapters/playwright/outoforder.v2.json adapters/playwright/mealie-331.v2.json adapters/playwright/mealie-332.v2.json`, after `npm run build`. It reads `OUTOFORDER_HOME` and takes the newest completed verdict per labelled case. It changes nothing.
+
+| Case | Verdict (Windows, Node 24.15) | Graded |
+|---|---|---|
+| `mealie-331-search` | confirmed, `results-show-latest` (12/12 valid) | true-confirmed |
+| `mealie-332-search` | no-violation-observed (`--verify-fix`, 11/11 valid) | clean |
+| `search-buggy` | confirmed | true-confirmed |
+| `search-fixed` | no-violation-observed | clean |
+| `control-abort` | inapplicable `EARLIER_CANCELLED_BY_APP` | abstained |
+| `control-no-overlap` | inconclusive `NO_OVERLAP` | abstained |
+| `control-impatient` | timing-sensitive | alert |
+| `control-unnamed` | suspected | alert |
+
+- **Scores:** end-to-end recall 2/2, false confirmations 0/4 (95% upper bound 53%), precision 2/2, fixed counterparts 2/2, inconclusive 1/8.
+- **Family cap:** breached on every cohort. Expected for 8 cases from 2 families, and one more reason this is calibration, not evaluation.
+- **Linux:** the six local cases gave the same six verdicts in `mcr.microsoft.com/playwright:v1.65.2-noble` (Node 26.14). Mealie was not run on Linux.
+
+**The first run did not match on two controls.** Both are reported here, not hidden:
+
+1. `control-abort` gave inconclusive `OPERATION_NOT_OBSERVED`. **Adapter bug.** The adapter treated the page's own abort as a lost response and stopped recording, so the later request was never logged. It now records the abort and keeps going (`adapters/playwright/index.ts`, `failed()`). Protocol and adjudicator are unchanged.
+2. `control-impatient` gave inconclusive `CONTROL_FAILED`. **My control design was wrong, not the product.** I set `releaseGapMs: 600`, which also delays the later reply in the forward controls, so the controls failed. `CONTROL_FAILED` was the correct answer for that design. The redesign has no gap. The page ignores superseded replies, renders after 500 ms, and errors when any reply took over 400 ms. Only the treatment's long hold (and the sham that copies it) can trip it. The label and expected disposition did not change.
+
 ## Mealie: how to run
 
 The fixture is two throwaway containers on loopback only. Each container's data disappears when it stops.

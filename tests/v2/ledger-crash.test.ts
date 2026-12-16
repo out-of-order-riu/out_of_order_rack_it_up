@@ -37,7 +37,8 @@ it('survives a hard kill mid-write: committed rows stay, the torn write is gone,
   expect(check.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
   check.close();
 
-  const ledger = openLedger(file);
+  // Restart after the dead holder's 60 s lease expired.
+  const ledger = openLedger(file, { now: () => Date.now() + 61_000 });
   try {
     expect(ledger.getJob('job-uncommitted')).toBeUndefined();
     expect(ledger.getJob('job-committed')?.state).toBe('control');

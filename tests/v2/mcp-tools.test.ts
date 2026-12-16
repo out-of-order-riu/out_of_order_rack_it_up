@@ -66,7 +66,7 @@ beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'ooo-mcp-'));
   ledger = openLedger(path.join(dir, 'ledger.sqlite'), { newId: () => `job-${String(++ids).padStart(8, '0')}` });
   store = openEvidenceStore(path.join(dir, 'evidence'));
-  ctx = { project: 'mealie', manifest: { schemaVersion: 1, project: 'mealie', cases: [seededCase] }, ledger, store };
+  ctx = { project: 'mealie', manifest: { schemaVersion: 1, project: 'mealie', target: { origin: 'http://127.0.0.1:9919' }, cases: [seededCase] }, ledger, store };
 });
 afterEach(async () => {
   ledger.close();
@@ -133,7 +133,7 @@ describe('read-only MCP tools', () => {
   });
 
   it('flags an invalid manifest instead of guessing', async () => {
-    const bad = { ...ctx, manifest: { schemaVersion: 1, project: 'mealie', cases: [{ id: 'X Bad' }] } };
+    const bad = { ...ctx, manifest: { schemaVersion: 1, project: 'mealie', target: { origin: 'http://127.0.0.1:9919' }, cases: [{ id: 'X Bad' }] } };
     const v = await callTool(bad, 'workflow_validate', {});
     expect(v).toMatchObject({ ok: true, data: { valid: false } });
     expect(await callTool(bad, 'workflow_list', {})).toMatchObject({ ok: false, error: { code: 'manifest-invalid' } });

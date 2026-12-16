@@ -1,39 +1,36 @@
+// Mealie global search dialog: type "apple", then "banana". The dialog must end up showing banana's results.
+// Mealie v3.31.0 renders whichever reply arrives last (positive); v3.32.0 ignores stale replies (negative).
+// The home-page search (/g/home) is stale on both versions, so it is not a buggy/fixed pair.
 import { test, expect } from './index.js';
 
-const baseURL = 'http://127.0.0.1:19931';
-const search = (search: string) => ({ method: 'GET' as const, path: '/api/recipes', query: { search } });
+const search = (q: string) => ({ method: 'GET' as const, path: '/api/recipes', query: { search: q } });
 test.use({
-  baseURL,
+  baseURL: process.env.OUTOFORDER_ORIGIN ?? 'http://127.0.0.1:19931',
   oooCase: {
     operations: [{ id: 'search-a', ...search('apple') }, { id: 'search-b', ...search('banana') }],
     pair: { earlier: 'search-a', later: 'search-b' },
+    renderSignal: 'later-rendered',
   },
 });
 
-test('latest recipe query', async ({ page, ooo }) => {
-  await page.goto('/login');
-  await expect(page.getByText(/first time logging in/)).toBeVisible();
-  await page.locator('input[type=text]').first().fill('changeme@example.com');
-  await page.locator('input[type=password]').fill('MyPassword');
-  await page.keyboard.press('Enter');
-  await page.waitForURL(/\/(admin\/setup|g\/home)/);
-  await page.goto('/g/home');
-  const field = page.getByPlaceholder('Search...', { exact: true });
-  await expect(page.getByText('Apple Tart', { exact: true }).first()).toBeVisible();
-  const start = performance.now();
-  await field.fill('apple');
+test('search dialog shows the latest query', async ({ page, ooo }) => {
+  const login = await page.request.post('/api/auth/token', { form: { username: 'changeme@example.com', password: 'MyPassword' } });
+  expect(login.ok()).toBe(true);
+  await page.goto('/user/profile');
+  await page.locator('#input-v-0-4').click();
+  const box = page.locator('#arrow-search');
+  await expect(box).toBeVisible();
+  await box.fill('apple');
   await ooo.pending('search-a');
-  await field.fill('banana');
+  await box.fill('banana');
   await ooo.pending('search-b');
+  const titles = page.locator('[role=dialog] .v-list-item-title:visible');
+  await expect(titles.filter({ hasText: 'Banana Bread' }).first()).toBeVisible({ timeout: 15_000 });
+  await ooo.rendered();
   await ooo.settled();
-  console.log('search ms', Math.round(performance.now() - start), await page.evaluate(async () => ({
-    workers: (await navigator.serviceWorker.getRegistrations()).length,
-    cached: performance.getEntriesByType('resource').filter(e =>
-      e instanceof PerformanceResourceTiming && !e.transferSize && e.decodedBodySize).length,
-  })));
+  await page.waitForTimeout(1_500); // let a late reply render before judging
   await test.step('ooo:assert:results-show-latest', async () => {
-    await expect(page.getByText('Banana Bread', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Apple Tart', { exact: true })).toHaveCount(0);
+    await expect(box).toHaveValue('banana');
+    await expect(titles).toHaveText(['Banana Bread'], { timeout: 1_000 });
   });
 });
-

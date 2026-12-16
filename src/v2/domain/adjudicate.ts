@@ -128,6 +128,21 @@ function eventLogProblem(a: Attempt, events: AdapterEvent[]): string | null {
   return null;
 }
 
+/**
+ * Protocol §2: a case the coordinator refused before any attempt ran (target not authorized,
+ * unsupported runner, test not found or ambiguous). Only case-scope codes apply.
+ */
+export function refuseCase(input: { jobId: string; planDigest: string; case: Case; code: FailureCode }): Verdict {
+  if (FAILURE_CODES[input.code].scope !== 'case') throw new Error(`${input.code} is not a case-scope code`);
+  const zero = { run: 0, valid: 0, violated: 0 };
+  return VerdictSchema.parse({
+    schemaVersion: 1, protocolVersion: 1, jobId: input.jobId, caseId: input.case.id, planDigest: input.planDigest,
+    disposition: FAILURE_CODES[input.code].disposition, code: input.code, stoppedAt: stageFor(input.code),
+    counts: { native: zero, control: zero, treatment: zero, sham: zero, 'confirm-control': zero, 'confirm-treatment': zero },
+    unmatchedRequests: 0, attemptIds: [],
+  });
+}
+
 export interface AdjudicationInput {
   jobId: string;
   planDigest: string;

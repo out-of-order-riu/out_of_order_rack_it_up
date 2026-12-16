@@ -9,9 +9,10 @@ import { useLiveScan } from '../features/scan/useLiveScan';
 import type { GuidedPresetId } from '../features/guided/presets';
 import { ReviewChecks } from '../features/guided/ReviewChecks';
 import { useGuidedRun } from '../features/guided/useGuidedRun';
+import { V2Results } from '../features/v2/V2Results';
 
 export function App() {
-  const [view, setView] = useState<'overview' | 'report'>('overview');
+  const [view, setView] = useState<'overview' | 'report' | 'v2'>('overview');
   const [report, setReport] = useState<Report>();
   const [revision, setRevision] = useState(0);
   const [priorReview, setPriorReview] = useState<Report['exploration']>();
@@ -33,7 +34,7 @@ export function App() {
     Object.values(report?.images ?? {}).forEach(url => URL.revokeObjectURL(url));
   }, [report]);
 
-  function navigate(next: 'overview' | 'report') {
+  function navigate(next: 'overview' | 'report' | 'v2') {
     setFinding(undefined);
     setView(next);
   }
@@ -45,18 +46,18 @@ export function App() {
     navigate('report');
   }
 
-  const title = finding?.summary ?? (view === 'report' ? 'Scan report' : 'outoforder');
+  const title = finding?.summary ?? (view === 'report' ? 'Scan report' : view === 'v2' ? 'V2 results' : 'outoforder');
   return <div className="shell">
     <Sidebar view={view} hasReport={!!report || anyRunActive} navigate={navigate} />
     <main>
       <div className={finding ? 'content detail-view' : 'content'}>
         <div className={view === 'overview' ? 'page-heading home-heading' : 'page-heading'}>
-          <p className="eyebrow">{finding ? 'report / finding' : view === 'report' ? 'workspace / report' : 'workspace / scan'}</p>
+          <p className="eyebrow">{finding ? 'report / finding' : view === 'report' ? 'workspace / report' : view === 'v2' ? 'workspace / v2' : 'workspace / scan'}</p>
           {finding && <button className="back" onClick={() => setFinding(undefined)}>← Back to scan report</button>}
           <h1 ref={heading} tabIndex={-1}>{title}</h1>
           {view === 'overview' && <p className="hero-subtitle">Find timing bugs in running websites.</p>}
         </div>
-        {view === 'overview'
+        {view === 'v2' ? <V2Results /> : view === 'overview'
           ? <OverviewPage onReport={showReport}
               onScan={(target, authorized, preset, disposable) => void startScan(target, authorized, preset, disposable)}
               onGuidedRun={(target, authorized, preset: GuidedPresetId) => void startGuided(target, authorized, preset)}

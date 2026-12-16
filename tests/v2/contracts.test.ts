@@ -20,7 +20,7 @@ const searchCase = {
   timing: { attemptDeadlineMs: 60_000, pendingTimeoutMs: 5_000, releaseGapMs: 250 },
   budget: { controls: 3, confirmations: 3 },
 };
-const manifest = { schemaVersion: 1, project: 'mealie', cases: [searchCase] };
+const manifest = { schemaVersion: 1, project: 'mealie', target: { origin: 'http://127.0.0.1:9919' }, cases: [searchCase] };
 const clone = <T>(v: T): T => structuredClone(v);
 /** Index that must exist; fails loudly instead of using a non-null assertion. */
 const at = <T>(items: T[], i: number): T => { const v = items[i]; if (v === undefined) throw new Error(`no item ${i}`); return v; };

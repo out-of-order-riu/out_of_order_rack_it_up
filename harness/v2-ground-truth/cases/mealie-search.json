@@ -1,6 +1,6 @@
 {
   "id": "mealie-search",
-  "test": { "file": "adapters/playwright/mealie.spec.ts", "title": "latest recipe query" },
+  "test": { "file": "adapters/playwright/mealie.spec.ts", "title": "search dialog shows the latest query" },
   "family": "read-pair-reorder",
   "operations": [
     { "id": "search-a", "method": "GET", "path": "/api/recipes", "query": { "search": "apple" } },

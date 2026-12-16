@@ -101,6 +101,8 @@ export const CaseSchema = z.strictObject({
 export const ManifestSchema = z.strictObject({
   schemaVersion: z.literal(1),
   project: Slug,
+  /** The app under test. Must be loopback and approved locally before anything runs (TARGET_NOT_AUTHORIZED). */
+  target: z.strictObject({ origin: Text(100) }),
   cases: z.array(CaseSchema).min(1).max(100),
 }).refine(m => unique(m.cases, c => c.id), { path: ['cases'], error: 'case IDs must be unique' });
 

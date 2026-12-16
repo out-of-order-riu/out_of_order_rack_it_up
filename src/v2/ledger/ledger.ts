@@ -216,14 +216,19 @@ export function openLedger(file: string, options: { now?: () => number; newId?: 
     },
 
     /**
-     * Run on coordinator start. Every unfinished job becomes `interrupted` and every held fixture is
-     * quarantined. Returns the interrupted jobs; their cases are adjudicated with end = 'interrupted'.
+     * Run on coordinator start. Several coordinators may share one ledger, so only abandoned jobs are
+     * recovered: no unexpired fixture lease (its holder stopped heartbeating), and no change for
+     * `staleAfterMs`. Those become `interrupted` and their expired leases are quarantined. Returns the
+     * interrupted jobs; their cases are adjudicated with end = 'interrupted'.
      */
-    recoverInterrupted(): JobRow[] {
+    recoverInterrupted(staleAfterMs = 0): JobRow[] {
       return tx(() => {
-        const open = db.prepare(`SELECT * FROM jobs WHERE state NOT IN ('completed', 'failed', 'cancelled', 'interrupted')`).all().map(toJob);
-        for (const job of open) move(job.id, 'interrupted', 'coordinator restarted');
-        for (const r of db.prepare(`SELECT fixture FROM leases WHERE state = 'held'`).all()) quarantine(String(r.fixture));
+        const t = now();
+        const live = new Set(db.prepare(`SELECT job_id FROM leases WHERE state = 'held' AND expires_at > ?`).all(t).map(r => String(r.job_id)));
+        const open = db.prepare(`SELECT * FROM jobs WHERE state NOT IN ('completed', 'failed', 'cancelled', 'interrupted')`).all().map(toJob)
+          .filter(j => !live.has(j.id) && t - j.updatedAt >= staleAfterMs);
+        for (const job of open) move(job.id, 'interrupted', 'coordinator stopped');
+        for (const r of db.prepare(`SELECT fixture FROM leases WHERE state = 'held' AND expires_at <= ?`).all(t)) quarantine(String(r.fixture));
         return open.map(j => getJob(j.id) as JobRow);
       });
     },

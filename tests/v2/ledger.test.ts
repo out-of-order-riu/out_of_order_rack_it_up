@@ -108,6 +108,20 @@ describe('fixture leases', () => {
 });
 
 describe('restart recovery', () => {
+  it('leaves jobs of other live coordinators alone', () => {
+    const live = start().job;
+    ledger.transition(live.id, 'preparing');
+    ledger.acquireLease('mealie-331', live.id, 'worker-1', 30_000);
+    const young = start('client-2').job;
+    ledger.transition(young.id, 'preparing');
+    clock += 10_000;
+    expect(ledger.recoverInterrupted(30_000)).toEqual([]);
+    expect(ledger.leaseState('mealie-331')).toBe('held');
+    clock += 30_000; // the holder stopped heartbeating and the lease expired; the young job went stale
+    expect(ledger.recoverInterrupted(30_000).map(j => j.id).sort()).toEqual([live.id, young.id].sort());
+    expect(ledger.leaseState('mealie-331')).toBe('quarantined');
+  });
+
   it('marks unfinished jobs interrupted, quarantines their fixtures, and the verdict blames the job', () => {
     const { job } = start();
     ledger.transition(job.id, 'preparing');
@@ -117,7 +131,8 @@ describe('restart recovery', () => {
     ledger.transition(done.id, 'cancelled');
     ledger.close();
 
-    ledger = open(); // the coordinator restarts
+    ledger = open(); // the coordinator restarts after the dead holder's lease expired
+    clock += 60_001;
     const recovered = ledger.recoverInterrupted();
     expect(recovered.map(j => [j.id, j.state])).toEqual([[job.id, 'interrupted']]);
     expect(ledger.getJob(done.id)?.state).toBe('cancelled');

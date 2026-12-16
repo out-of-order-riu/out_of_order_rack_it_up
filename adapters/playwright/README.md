@@ -1,74 +1,81 @@
-# Playwright adapter · evaluation handoff
+# @outoforder/playwright
 
-This private adapter uses the repository's V2 OperationSchema and EventSchema directly.
-Run npm ci and npm run build in the repository root, then npm ci here. The tested peer
-is Playwright Test 1.65.2 with Chromium installed.
+The OutOfOrder V2 fixture for Playwright Test. Inside one of your own tests, it holds the replies to two declared reads. It then delivers them in the order the OutOfOrder coordinator asks for: native, forward, reverse or sham. It also logs what happened, so the coordinator can tell a real ordering bug from a broken experiment.
 
-Pass the operations and pair from a manifest case as test.use({ oooCase: caseDefinition }).
-The pair's earlier and later IDs determine release order, independently of array order.
-Use lowercase slugs. This spike supports two GET or HEAD operations with exact literal
-paths and optional query discriminators. Each must match once. Only use a disposable
-loopback target. The fixture checks baseURL and operation origin but does not isolate
-developer code or prevent other browser traffic.
+It supports `@playwright/test` 1.65.2 with Chromium, and loopback targets only.
 
-Without OUTOFORDER_* settings the fixture observes requests without routing or logging.
-A logged native attempt also leaves routing off. Forward and reverse use context routing,
-which disables browser HTTP caching. Service workers can bypass routes. The adapter
-waits for requestfinished before releasing the second response. There is no intermediate
-render barrier, sham timing, or fixture lifecycle coordinator yet.
+## Use it in a test
 
-## Local contract check
+```ts
+import { test, expect } from '@outoforder/playwright';
 
-In PowerShell in adapters/playwright, start with no OUTOFORDER_* variables.
+test.use({ baseURL: process.env.OUTOFORDER_ORIGIN ?? 'http://127.0.0.1:3000' });
 
-```powershell
-npm test
-New-Item -ItemType Directory -Force .attempts
-function Test-AdapterLog($spec, $earlier, $later) {
-  foreach ($mode in 'native','forward','reverse') {
-    $id = [guid]::NewGuid().ToString()
-    $env:OUTOFORDER_SCHEDULE = $mode
-    $env:OUTOFORDER_ATTEMPT_ID = $id
-    $env:OUTOFORDER_EVENT_FILE = ".attempts/$id.ndjson"
-    $env:PLAYWRIGHT_JSON_OUTPUT_FILE = ".attempts/$id.json"
-    try {
-      npx playwright test $spec --workers=1 --retries=0 --reporter=list,json
-      $runnerExit = $LASTEXITCODE
-      node check-log.mjs ".attempts/$id.ndjson" $earlier $later
-      if ($LASTEXITCODE) { throw "Invalid event log for $id" }
-      Write-Output "$mode runner exit $runnerExit, report .attempts/$id.json"
-    } finally {
-      Remove-Item Env:OUTOFORDER_SCHEDULE,Env:OUTOFORDER_ATTEMPT_ID,Env:OUTOFORDER_EVENT_FILE,Env:PLAYWRIGHT_JSON_OUTPUT_FILE
-    }
-  }
-}
-Test-AdapterLog local.spec.ts a b
+test('search shows the latest results', async ({ page, ooo }) => {
+  await page.goto('/');
+  await page.getByLabel('Search').fill('apple');
+  await ooo.pending('search-apple');          // the earlier read has left the page
+  await page.getByLabel('Search').fill('banana');
+  await ooo.pending('search-banana');         // the later read overlaps it
+  await expect(page.getByText('Banana Bread')).toBeVisible();
+  await ooo.rendered();                       // in reverse order, the earlier reply is released only now
+  await ooo.settled();                        // both replies reached the page
+  await page.waitForTimeout(300);             // give a late reply time to render
+  await test.step('ooo:assert:results-show-latest', async () => {
+    await expect(page.locator('#results li')).toHaveText(['Banana Bread']);
+  });
+});
 ```
 
-All three local tests should exit 0. The local case deliberately lists operations in
-reverse order. The checker verifies schema, attempt boundaries, sequence, request
-references, checkpoints and delivery order. It checks successful delivery logs only.
-It does not grade cases. Named assertion outcomes are in Playwright's JSON steps.
-Use one fresh event file per attempt. Optional OUTOFORDER_ROLE must match the schedule.
-Pending checkpoint names are omitted for operation IDs over 56 characters because of
-the schema's 64-character limit. The request events still carry the full IDs.
+How it works:
+- **Without OutOfOrder:** a plain `npx playwright test` run, with no `OUTOFORDER_*` variables, only observes. Nothing is routed or logged, so the test behaves as usual.
+- **Named assertions:** wrap the checks that define correct behaviour in `test.step('ooo:assert:<id>', …)`. A failure anywhere else is never reported as a finding.
+- **Which test is meant:** under the coordinator, the manifest's copy of the case is used. It is part of the approved plan digest. `test.use({ oooCase })` is only a fallback for runs without the coordinator.
 
-## Mealie comparison
+## The manifest (`outoforder.v2.json`)
 
-Use the function above in the same PowerShell session. The seed script expects a fresh
-3.31.0 instance with the default local account. Wait for /api/app/about before seeding.
+Each case names one test and two reads:
+- the test's file and exact title;
+- the two reads (GET or HEAD), and which of them is issued earlier;
+- the named assertions and an optional render signal;
+- fixture commands, as argument arrays with no shell, run from the manifest's folder. `node` means the Node that runs OutOfOrder. `ready` may print the fixture revision as its last line.
 
-```powershell
-docker run -d --rm --name ooo-stage0-a -p 127.0.0.1:19931:9000 -e ALLOW_SIGNUP=true ghcr.io/mealie-recipes/mealie:v3.31.0
-node seed.mjs
-npx playwright test baseline.spec.ts mealie.spec.ts --workers=1
-Test-AdapterLog mealie.spec.ts search-a search-b
-docker stop ooo-stage0-a
+Two examples ship with this package:
+- `outoforder.v2.json`: a local buggy/fixed search page, with no Docker.
+- `mealie-331.v2.json` and `mealie-332.v2.json`: the Mealie 3.31.0 / 3.32.0 pair, run with Docker through `fixtures/mealie.mjs`.
+
+## Run it
+
+```bash
+outoforder test validate                     # schema and envelope; runs nothing
+outoforder test doctor                       # Node 24, runner version, Chromium, exact test selection, approval
+outoforder test plan                         # what would run, and the plan digest
+outoforder test approve --case search-buggy  # interactive: you type the case id. Agents cannot approve
+outoforder test run                          # every case; --case <id>, --verify-fix, --request-key <k>
+outoforder test status [jobId]
+outoforder test cancel <jobId>               # the running coordinator stops within about a second
+outoforder test reset --case <id>            # re-run the fixture commands and release a quarantined fixture
+outoforder test mcp                          # read-only results for an MCP client, over stdio
 ```
 
-On Windows with Node 26.13.1 the native and forward searches passed. Reverse delivered
-Banana before Apple and failed ooo:assert:results-show-latest. All three event logs
-validated. The original baseline and unlogged native comparison showed 173 resources
-with zero transfer and positive decoded size and one worker registration each. Routed
-runs showed zero such resources and one registration. These indicators cannot establish
-timing equivalence or service worker behavior. Full protocol evaluation is pending.
+Data is kept outside the repository, in `~/.outoforder/v2`. Set `OUTOFORDER_HOME` to use another folder. The ledger, evidence and approvals live there.
+
+## Connect an MCP client (read-only)
+
+The server exposes 8 read-only tools: workflow_list, workflow_validate, run_list, coverage_get, findings_list, finding_get, evidence_get and runs_compare. None of them can start, cancel or approve a run. Use the installed `outoforder` binary. Do not use `npx`: it would fetch whatever package has that name from the registry if OutOfOrder is not installed.
+
+```bash
+# Claude Code
+claude mcp add outoforder -- outoforder test mcp --manifest /absolute/path/outoforder.v2.json
+```
+
+```toml
+# Codex (~/.codex/config.toml)
+[mcp_servers.outoforder]
+command = "outoforder"
+args = ["test", "mcp", "--manifest", "/absolute/path/outoforder.v2.json"]
+```
+
+## Build and pack
+
+`npm run build` bundles `index.ts`, together with OutOfOrder's shared contracts, into `dist/index.js`. The package therefore has no imports outside itself. `npm pack` builds first. The package is marked `private` until the team decides to publish it.

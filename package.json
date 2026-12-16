@@ -50,6 +50,7 @@
     "dist/**/*.js",
     "dist/**/*.d.ts",
     "production.mjs",
+    "adapters/playwright/package.json",
     "dashboard/dist/index.html",
     "dashboard/dist/assets/*.js",
     "dashboard/dist/assets/*.css",

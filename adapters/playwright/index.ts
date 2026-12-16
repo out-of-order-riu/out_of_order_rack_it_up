@@ -1,12 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { test as base, type Request, type Route, type Response, type Frame } from '@playwright/test';
 import { z } from 'zod';
 import { verifyTarget, isInScope } from '../../src/engine/scope.js';
-import { OperationSchema, HTTP_METHODS, Slug, type Case } from '../../src/v2/domain/schemas.js';
+import { CaseSchema, OperationSchema, HTTP_METHODS, Slug, type Case } from '../../src/v2/domain/schemas.js';
 import { startLog } from './events.js';
+
+/** What the fixture needs from a manifest case. A coordinated run passes the whole case in OUTOFORDER_CASE_FILE. */
+export type OooCase = Pick<Case, 'operations' | 'pair'> & Partial<Pick<Case, 'renderSignal' | 'timing'>>;
 
 const selection = z.object({
   operations: z.array(OperationSchema).length(2),
   pair: z.object({ earlier: Slug, later: Slug }),
+  renderSignal: Slug.optional(),
+  timing: z.object({ pendingTimeoutMs: z.number().int().min(100), releaseGapMs: z.number().int().min(0) }).partial().optional(),
 }).refine(({ operations, pair }) =>
   pair.earlier !== pair.later &&
   [pair.earlier, pair.later].every(id => operations.some(op => op.id === id)) &&
@@ -16,7 +22,11 @@ const selection = z.object({
 export { expect } from '@playwright/test';
 
 type Fixture = {
+  /** Wait until the declared read has left the page (and, when instrumented, is being held). */
   pending(id: string): Promise<void>;
+  /** Call once the later result is visible. In reverse order the earlier reply is released only after this. */
+  rendered(): Promise<void>;
+  /** Wait until both declared responses reached the page. */
   settled(): Promise<void>;
 };
 function signal() {
@@ -24,23 +34,36 @@ function signal() {
   const promise = new Promise<void>(done => { resolve = done; });
   return { promise, resolve };
 }
+const sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 
-export const test = base.extend<{ ooo: Fixture; oooCase: Pick<Case, 'operations' | 'pair'> | undefined }>({
+function loadCase(fromTest: OooCase | undefined) {
+  const file = process.env.OUTOFORDER_CASE_FILE;
+  // The coordinator's copy is the approved one (it is inside the plan digest), so it wins over test.use().
+  return selection.parse(file ? CaseSchema.parse(JSON.parse(readFileSync(file, 'utf8'))) : fromTest);
+}
+
+export const test = base.extend<{ ooo: Fixture; oooCase: OooCase | undefined }>({
   oooCase: [undefined, { option: true }],
   ooo: async ({ browser, context, baseURL, oooCase }, use) => {
     const target = await verifyTarget(baseURL ?? '', undefined);
     if (target.method !== 'localhost' || !target.origin) throw Error('Expected a loopback baseURL');
     const origin = target.origin;
-    const selected = selection.parse(oooCase);
+    const approved = process.env.OUTOFORDER_ORIGIN;
+    if (approved && approved !== origin) throw Error('TARGET_NOT_AUTHORIZED: baseURL differs from the manifest target');
+    const selected = loadCase(oooCase);
+    const pendingTimeoutMs = selected.timing?.pendingTimeoutMs ?? 5_000;
+    const releaseGapMs = selected.timing?.releaseGapMs ?? 0;
     const pair = [selected.pair.earlier, selected.pair.later].map(id =>
       selected.operations.find(op => op.id === id)!).map(op => ({
       id: op.id, op, seen: signal(), held: signal(), release: signal(), done: signal(),
-      request: undefined as Request | undefined,
+      request: undefined as Request | undefined, heldAt: 0, cancelled: false,
     }));
+    const [earlier, later] = pair as [typeof pair[0], typeof pair[0]];
     const log = startLog(browser.version());
     const emit = log?.emit;
-    const routed = !!log && log.schedule !== 'native';
-    const order = log?.schedule === 'reverse' ? [...pair].reverse() : pair;
+    const mode = log?.schedule ?? 'native';
+    const routed = mode !== 'native';
+    const shamHoldMs = mode === 'sham' ? z.coerce.number().int().min(0).max(600_000).parse(process.env.OUTOFORDER_SHAM_HOLD_MS ?? 0) : 0;
     const matches = (url: URL) => isInScope(url.href, origin) ? pair.filter(({ op }) =>
       op.path === url.pathname && Object.entries(op.query ?? {}).every(([key, value]) =>
         url.searchParams.getAll(key).length === 1 && url.searchParams.get(key) === value)) : [];
@@ -48,7 +71,10 @@ export const test = base.extend<{ ooo: Fixture; oooCase: Pick<Case, 'operations'
     const refs = new Map<Request, { ref: string; op: string | null }>();
     const responded = new Set<Request>();
     const stop = signal();
+    const renderedSignal = signal();
     let stopped = false;
+    /** Set when the later read never overlapped the held earlier one: stop intervening and let traffic through. */
+    let bypass = false;
     let failure: Error | undefined;
     function fail(id: string, reason: string) {
       if (stopped) return;
@@ -95,13 +121,20 @@ export const test = base.extend<{ ooo: Fixture; oooCase: Pick<Case, 'operations'
     function failed(request: Request) {
       const item = pair.find(x => x.request === request);
       const link = refs.get(request);
-      if (link && !stopped) emit?.({ type: 'request-failed', ...link,
-        reason: request.failure()?.errorText === 'net::ERR_ABORTED' ? 'aborted-by-page' : 'network-failed' });
-      if (item) fail(item.id, 'LOST_RESPONSE');
+      const aborted = request.failure()?.errorText === 'net::ERR_ABORTED';
+      if (link && !stopped) emit?.({ type: 'request-failed', ...link, reason: aborted ? 'aborted-by-page' : 'network-failed' });
+      if (!item) return;
+      // The app cancelling its own read is evidence (EARLIER_CANCELLED_BY_APP), not a lost response: keep recording.
+      if (aborted && !stopped) {
+        item.cancelled = true;
+        item.done.resolve();
+        return;
+      }
+      fail(item.id, 'LOST_RESPONSE');
     }
     async function intercept(route: Route) {
       const item = pair.find(x => x.request === route.request());
-      if (!item) return route.fallback();
+      if (!item || bypass) return route.fallback();
       const ref = refs.get(route.request())!.ref;
       try {
         const upstream = await route.fetch({ maxRedirects: 0 });
@@ -111,28 +144,49 @@ export const test = base.extend<{ ooo: Fixture; oooCase: Pick<Case, 'operations'
           await upstream.body();
           if (!stopped) {
             emit?.({ type: 'held', ref, op: item.id });
+            item.heldAt = performance.now();
             item.held.resolve();
             await Promise.race([item.release.promise, stop.promise]);
           }
           if (stopped) return await route.abort();
+          if (item.cancelled) return;
           emit?.({ type: 'released', ref, op: item.id });
           await route.fulfill({ response: upstream });
         } finally {
           await upstream.dispose();
         }
       } catch {
+        if (item.cancelled) return;
         if (!stopped) emit?.({ type: 'request-failed', ref, op: item.id, reason: 'route-error' });
         fail(item.id, 'LOST_RESPONSE');
         await route.abort().catch(() => {});
       }
     }
+    /** True if `promise` settled within `ms`; false on timeout or stop. */
+    const within = (promise: Promise<unknown>, ms: number) =>
+      Promise.race([promise.then(() => true), sleep(ms).then(() => false), stop.promise.then(() => false)]);
     async function schedule() {
-      await Promise.race([Promise.all(pair.map(x => x.held.promise)), stop.promise]);
-      for (const item of order) {
+      await Promise.race([earlier.held.promise, later.held.promise, stop.promise]);
+      if (stopped) return;
+      // The other read must arrive while the first is held; otherwise there is nothing to reorder.
+      if (!await within(Promise.all([earlier.held.promise, later.held.promise]), pendingTimeoutMs)) {
         if (stopped) return;
-        item.release.resolve();
-        await Promise.race([item.done.promise, stop.promise]);
+        bypass = true;
+        earlier.release.resolve();
+        later.release.resolve();
+        return;
       }
+      const [first, second] = mode === 'reverse' ? [later, earlier] : [earlier, later];
+      if (mode === 'sham') {
+        // Same hold as the treatment gave the earlier read, but forward order: isolates delay from ordering.
+        const wait = shamHoldMs - (performance.now() - earlier.heldAt);
+        if (wait > 0) await Promise.race([sleep(wait), stop.promise]);
+      }
+      first.release.resolve();
+      await Promise.race([first.done.promise, stop.promise]);
+      if (mode === 'reverse' && selected.renderSignal) await within(renderedSignal.promise, pendingTimeoutMs);
+      if (releaseGapMs) await Promise.race([sleep(releaseGapMs), stop.promise]);
+      if (!stopped) second.release.resolve();
     }
     async function wait(promise: Promise<unknown>) {
       await Promise.race([promise, stop.promise]);
@@ -159,6 +213,11 @@ export const test = base.extend<{ ooo: Fixture; oooCase: Pick<Case, 'operations'
           if (!item) throw Error('Unknown operation: ' + id);
           await wait(item.seen.promise);
           if (id.length <= 56) emit?.({ type: 'checkpoint', name: 'pending:' + id });
+        },
+        async rendered() {
+          if (selected.renderSignal) emit?.({ type: 'checkpoint', name: selected.renderSignal });
+          renderedSignal.resolve();
+          if (failure) throw failure;
         },
         async settled() {
           await wait(Promise.all(pair.map(x => x.done.promise)));
