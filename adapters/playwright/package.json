@@ -1,0 +1,10 @@
+{
+  "name": "@outoforder/playwright",
+  "version": "0.0.0-stage.0",
+  "type": "module",
+  "private": true,
+  "exports": "./index.ts",
+  "peerDependencies": { "@playwright/test": "1.65.2" },
+  "dependencies": { "zod": "^4.0.0" },
+  "scripts": { "test": "playwright test local.spec.ts --workers=1" }
+}
