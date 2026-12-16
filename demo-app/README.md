@@ -56,6 +56,6 @@ node dist/engine/cli.js scan http://127.0.0.1:5173/shop --max-depth 1 --max-acti
 node dist/engine/cli.js scan http://127.0.0.1:5175/shop --max-depth 2 --max-actions 65 --out runs/c11-react-discovery
 ```
 
-Use a fresh output path on each run. These commands exercise read-only Chromium discovery and write `scope.json` and `explore.json`. The extended scenarios are covered by the browser suite. See `PROJECT.md` for engine verdicts and limitations.
+Use a fresh output path on each run. These commands exercise read-only Chromium discovery and write `scope.json` and `explore.json`. The extended scenarios are covered by the browser suite. (Historical engine verdicts and limitations were originally tracked in the local, gitignored `PROJECT.md`.)
 
 Fixed mode now applies a two-second client request deadline to search, checkout and history. The demo's read-only `GET /__outoforder/manifest` declares its contract, canonical origin, mode and whether reset is enabled. It is not proof of isolation. Use a dedicated disposable instance for reset-enabled scans; do not publish this local demo as a production service.

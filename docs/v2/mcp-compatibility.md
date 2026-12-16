@@ -2,7 +2,7 @@
 
 ## Combined semifinal package · 17 December 2026
 
-The local integration combines the existing semifinal dashboard with PR #12 at `a88dcbea`. This is a private npm build of 1.0.0. The registry package with the same version predates the work. Windows 11 build 26300, Node 26.13.1 and npm 11.20.0. Tested tarball SHA-512 `88afdd2c07475e36051bd182866aed3b478e4a15bcfb247a837fdb3336bfa27c6a1fbf67eb631f6b3ca2da754b55dd87aaee98e38a1e3bcb5de9b5e4ad027f71`.
+The local integration combines the existing semifinal dashboard with PR #12 at `a88dcbea`. The verification runs below tested private npm builds of `1.0.0` before bumping the `v1.1.0` release-preparation candidate (the published `1.0.0` registry package predates this V2 MCP integration). Windows 11 build 26300, Node 26.13.1 and npm 11.20.0. Tested tarball SHA-512 `88afdd2c07475e36051bd182866aed3b478e4a15bcfb247a837fdb3336bfa27c6a1fbf67eb631f6b3ca2da754b55dd87aaee98e38a1e3bcb5de9b5e4ad027f71`.
 
 | Client | Combined package | Still unverified |
 |---|---|---|
@@ -50,7 +50,7 @@ npm run test:mcp:clients
 npm run test:mcp:clients -- --codex "/absolute/path/to/codex"
 ```
 
-Pass any subset of the client flags. Pass `--tarball "/absolute/path/to/outoforder-1.0.0.tgz"` to reuse an existing local archive. The harness prints the tarball SHA-512, uses temporary client settings and removes the fixture when it exits. The independent harness and Codex app-server calls run without a model turn. Claude Code's `mcp list` checks server connectivity. On Windows, the Antigravity flag uses the local CLI's available credentials and runs headless and ACP model turns against synthetic data in a temporary profile. See the [distribution runbook](../distribution.md) for the separate `npm run test:package` check with Chromium.
+Pass any subset of the client flags. Pass `--tarball "/absolute/path/to/outoforder-<version>.tgz"` to reuse an existing local archive. The harness prints the tarball SHA-512, uses temporary client settings and removes the fixture when it exits. The independent harness and Codex app-server calls run without a model turn. Claude Code's `mcp list` checks server connectivity. On Windows, the Antigravity flag uses the local CLI's available credentials and runs headless and ACP model turns against synthetic data in a temporary profile. See the [distribution runbook](../distribution.md) for the separate `npm run test:package` check with Chromium.
 
 For a full client run, record the advertised nine tools, call `project_doctor`, and use `run_list` to get the job IDs. Read the confirmed job with `coverage_get` and `finding_get`, then use one of the finding's attempt IDs with `evidence_get`. Compare the confirmed and fixed jobs using `runs_compare` and expect `absent` for the matched finding. Verify that `run_start` is denied. Cancel a pending live read using the client's cancellation control, read the live job again, and then close and reopen the client. Record which protocol and result formats are observable in that client.
 
@@ -127,3 +127,23 @@ Save this JSON as `.gemini/config/mcp_config.json` in the Antigravity CLI profil
   }
 }
 ```
+
+## Remaining MCP & V2 release-gate checklist
+
+*(Consolidated from the former root `mcp_remaining.md` on 17 December 2026.)*
+
+### Remaining MCP & packaging items
+
+- [ ] Collect the hosted **Installed package smoke** matrix, including the native macOS run with Node 24 and Chromium (`npm run test:package` on macOS).
+- [ ] Complete the remaining client checks above for Codex (cancellation, protocol negotiation, fallback, clean shutdown across versions) and authenticated Claude Code (in-session tool discovery/calls, cancellation, reconnect, clean shutdown), plus desktop Antigravity App if targeted.
+- [ ] Decide how to distribute the private Playwright adapter (`adapters/playwright/`, currently `"private": true`). See [execution handoff](HANDOFF-A.md).
+- [ ] Keep agent execution gated. `workflow_propose` requires a separate scope decision for data-only drafts. Before any agent-triggered execution, require independent process isolation evidence and approval coverage for imported executable dependencies. See [final plan §5](../../V2_FINAL_ARCHITECTURE_PLAN.md#5-interfaces).
+
+### V2 product gates (preview → beta → stable)
+
+| Stage | Still needed |
+| --- | --- |
+| **0–1 · Independent controls** | Confirm formal protocol and schema sign-off. Select a second independent real buggy/fixed pair and reproduce it 3/3 on each side before running V2 confirmation and fix checks. [Ground-truth harness](../../harness/v2-ground-truth/README.md) |
+| **2 · Robust runtime** | Show at least 9 of 10 new development workflows reach valid comparisons. Verify operation lineage, polling tolerance, recovery and the supported platform matrix. [Final plan §6](../../V2_FINAL_ARCHITECTURE_PLAN.md#6-stages-owners-and-exit-gates) |
+| **3 · Developer beta** | Complete packaged client and platform verification and resolve adapter distribution. [Release milestones](../../OutOfOrder_V2_Architecture_Addendum.md#5-preview-versus-stable-release) |
+| **4–5 · External validation and stable release** | Recruit outside maintainers and complete the sealed evaluation across at least 12 held-out families, 50 paired defect workflows and 150 verified negatives. Complete the four-week beta, independent review and supported-platform rollback rehearsal. [Evaluation](evaluation.md) · [Operations](operations.md) |

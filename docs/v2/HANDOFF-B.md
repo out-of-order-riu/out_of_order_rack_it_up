@@ -1,5 +1,7 @@
 # V2 handoff: Person B (evaluation and evidence)
 
+> **Historical snapshot (16 Dec 2026).** Preserved for provenance. See [mcp-compatibility.md](mcp-compatibility.md) and [BENCHMARK.md](../BENCHMARK.md) for current integration and benchmark summaries.
+
 **Branch:** `v2-eval`. B-owned paths only, except one adapter fix that B's control case found (see HANDOFF-A).
 **Updated:** 16 Dec 2026
 

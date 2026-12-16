@@ -1,6 +1,7 @@
 # OutOfOrder V2: final architecture plan
 
-**Status:** Proposal for team ratification. Nothing in this plan has been implemented yet.
+**Status:** Proposal for team ratification (15 Dec 2026). Nothing in this plan had been implemented when written.
+> **Note:** Preserved as the historical Stage 0 design plan. Stages 0–3 read-only core, coordinator, MCP server, and dashboard V2 preview subsequently landed on `main`; see [docs/README.md](docs/README.md) for current documentation.
 **Date:** 15 December 2026
 **Inputs:** `V2_ARCHITECTURE_ASSESSMENT.md` (Astra), `OutOfOrder_V2_Architecture_Addendum.md`, and the code on `main` at `0032ebe`.
 

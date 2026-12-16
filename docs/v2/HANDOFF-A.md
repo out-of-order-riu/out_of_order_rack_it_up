@@ -1,5 +1,7 @@
 # V2 handoff: Person A (execution and surfaces)
 
+> **Historical snapshot (16 Dec 2026).** Preserved for provenance. The MCP server now exposes nine read-only tools (including `project_doctor`), and combined-package client verification is tracked in [mcp-compatibility.md](mcp-compatibility.md).
+
 Status on 16 Dec 2026. This document maps what exists. Commands and results are recorded at the end.
 
 ## What exists

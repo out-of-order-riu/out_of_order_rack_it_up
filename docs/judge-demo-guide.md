@@ -14,16 +14,16 @@ Open the evidence to compare the two states and see which checks ran. A develope
 
 For this candidate start with the [one-click showcase walkthrough](semifinal-release.md). Label the interactive illustration, saved evidence and local runs separately.
 
-The public commands install the original release. Use the [source setup](../README.md#run-the-dashboard-with-the-demo-shop) from this branch for the new guidance and local priority preview. Stop any previous demo before reusing the ports.
+The public registry currently serves `1.0.0` (while `v1.1.0` is prepared pending final QA and release approval). Use the [source setup](../README.md#try-it-locally) from this branch for the new guidance, V2 Playwright preview, read-only MCP setup, and local priority preview. Stop any previous demo before reusing the ports.
 
-**Linux amd64 image** with Chromium and a persistent report volume
+**Published Linux amd64 image (`1.0.0`)** with Chromium and a persistent report volume
 
 ```sh
 docker pull ghcr.io/out-of-order-riu/outoforder:1.0.0
 docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data ghcr.io/out-of-order-riu/outoforder:1.0.0
 ```
 
-**Native Windows or Linux** with Node.js 24+ and [Chromium dependencies](distribution.md)
+**Published npm package (`1.0.0`)** on Windows or Linux with Node.js 24+ and [Chromium dependencies](distribution.md)
 
 ```sh
 npm install -g outoforder@1.0.0
@@ -57,6 +57,6 @@ No genuine provider output accompanies this sample. If credentials, consent or a
 
 - **Why use this alongside Playwright?** Playwright drives the browser. OutOfOrder coordinates the baseline, schedule checks, repeated rule evaluation and evidence packaging. A normal end-to-end suite remains useful for maintaining specific assertions.
 - **Can it discover unknown defects in arbitrary apps?** Application intent often requires a supplied rule. [Mealie](../MEALIE_MILESTONE.md) was guided reproduction of a known defect on v3.31.0 with synthetic data and a v3.32.0 fixed control. The workflow was supplied.
-- **How strong is the benchmark?** [RaceBench](../README.md#testing-benchmarks-and-limitations) is self-authored. Keep assisted results separate from unassisted results. Misses and inconclusive runs matter. The [partial planner input](../dashboard/test/advisor-examples.json) records one ineligible trial and zero comparisons.
+- **How strong is the benchmark?** [RaceBench](BENCHMARK.md) is self-authored. Keep assisted results separate from unassisted results. Misses and inconclusive runs matter. The [partial planner input](../dashboard/test/advisor-examples.json) records one ineligible trial and zero comparisons.
 - **What can I export?** Executable tests require supported Paper & Grain contracts and complete evidence. Review the whole report for sensitive details before sharing Markdown or JSON.
 - **What remains unresolved?** Preserve the earlier repository and initial import records. Be ready to identify their relationship, when individual files were written and who authored them. Commit timestamps alone cannot settle those questions. Do not claim OxCode eligibility without qualifying evidence.

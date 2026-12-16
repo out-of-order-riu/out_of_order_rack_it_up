@@ -1,223 +1,173 @@
 # OutOfOrder
 
-**Catch timing bugs in the browser.** A shopper types `re`, then `react`. Both requests succeed, yet a late reply replaces the right product. OutOfOrder changes response timing on a controlled fixture and checks whether a visible rule breaks repeatedly.
+**Catch asynchronous timing and race-condition bugs in real browsers before they ship.**
 
-![The interactive search example and recorded evidence in the standalone showcase](docs/images/showcase-1280.png)
+A shopper types `re`, then `react`. Both HTTP requests return `200 OK`, yet a slow response from `re` arrives last and overwrites the `react` results on screen. Conventional functional tests rarely see this because fast local responses mask timing windows. OutOfOrder drives Chromium via Playwright against authorized loopback targets, deliberately delays, reorders, or fails requests, checks explicit rules across repeated runs, and separates **confirmed** defects from **suspected** divergences and **inconclusive** trials.
 
-1. **Try Stale Search** on the showcase home screen. Compare buggy and patched replies. The animation is a browser illustration.
-2. **Open the saved report.** Compare baseline and observed screens, then inspect the V2 calibration controls. These are recorded results. No login, key or file import is needed.
-3. **Verify locally.** Run the bundled shop, choose the read-only search preset and inspect the confirmed rule. Only the local workspace runs tests.
+![Interactive search demo and recorded evidence in the standalone showcase](docs/images/showcase-1280.png)
 
-[Mobile preview](docs/images/showcase-375.png) · [Recorded search evidence](docs/sample-report/) · [Benchmarks](docs/BENCHMARK.md) · [Report-only CI](docs/report-ci.md)
+> **Release & maturity status:** Public registries currently serve [`v1.0.0`](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.0.0). Release `v1.1.0` is **prepared on this branch (unreleased)** pending final QA and maintainer approval. The **V2 Playwright Preview** and **read-only MCP server** are **engineering previews**, not production-ready.
 
-## Read local evidence with a coding agent
+---
 
-Run approved tests yourself. In **V2 Playwright Preview → Connect a coding agent**, copy the configuration for [Codex](docs/v2/mcp-compatibility.md#codex), [Claude Code](docs/v2/mcp-compatibility.md#claude-code) or [Antigravity CLI](docs/v2/mcp-compatibility.md#google-antigravity). Replace the paths and restart the client. Use a local installation of the candidate tarball with Node 24+. The registry version predates this integration.
+## How it works (3-step workflow)
 
-The client starts `outoforder test mcp --manifest /absolute/project/outoforder.v2.json` over stdio. Use the same project directory and `OUTOFORDER_HOME` as your local run. Ask your agent to list runs, inspect coverage, and explain the matched-delay control for a confirmed case. It can reconnect using the job ID.
+1. **Explore & Preview** — Open the standalone static showcase (or run the bundled **Paper & Grain** demo) to compare buggy vs. patched stale-search behavior and inspect [recorded V1/V2 evidence](docs/sample-report/) with zero setup.
+2. **Verify Locally** — Run **V1 Explorer / Guided QA** (`scan`, `guided`, `a11y`) or the **V2 Playwright Preview** (`outoforder test run`) against an authorized loopback target. V2 verifies overlap, runs a matched-delay sham control to separate ordering bugs from general slowness, and requires 3/3 paired reproductions to confirm.
+3. **Inspect & Hand Off** — Review baseline vs. failing screenshots, request timelines, and failure funnel diagnostics in the React dashboard, export deterministic redacted Markdown/JSON briefs (or supported `.spec.ts` regressions), query run evidence from coding agents via **read-only MCP**, or review local coverage gaps in the **Adaptive QA Planner**.
 
-Nine tools read scoped summaries. They cannot run tests, launch scans, edit the project or control a browser. Connect only a trusted client. It may send summaries to a model provider. The standalone showcase has no MCP connection.
+| Side-by-side stale search (`docs/sample-report/`) | |
+|---|---|
+| ![Normal run showing Results for react](docs/sample-report/journey-rapid-reinput-act-1-search-baseline-1.png) | ![Reversed response run showing stale results while input reads react](docs/sample-report/journey-rapid-reinput-act-1-search-reorder-1-0-7.png) |
+| **Normal run:** Input reads `react`, results show `React Notebook`. | **Responses reversed:** Input still reads `react`, late `re` reply overwrites results (`race-reorder`, confirmed 3/3). |
 
-[Setup screenshot](docs/images/mcp-1280.png) · [Compatibility and troubleshooting](docs/v2/mcp-compatibility.md) · [Coordinator reads](docs/v2/coordinator-reads.md)
+---
 
-## Quick start
+## Architecture
 
-### Semifinal candidate from source
+```mermaid
+flowchart LR
+  UI["Operator / Browser UI\n(React Dashboard · Static Showcase)"]
+  CLI["CLI & Local Bridge\n(127.0.0.1:5174 · Loopback Scope Gate)"]
+  V1["V1 Engine\n(Explorer · Guided QA · axe-core)"]
+  V2["V2 Preview Coordinator\n(SQLite Ledger · Private Pipe/Socket · Sham Control)"]
+  PW["Playwright + Chromium\n(@outoforder/playwright private preview)"]
+  STORE["Evidence Store & Allowlisted Projections\n(Runs · Screenshots · Sanitized JSON/MD)"]
+  MCP["Coding Agent\n(Read-Only MCP stdio · 9 Tools)"]
+  AI["Optional AI Advisors\n(Adaption Planner · Groq Explainer)"]
 
-Use Node 24+ in a clean checkout. Windows PowerShell users can substitute `npm.cmd` for `npm`.
+  UI --> CLI
+  CLI --> V1
+  CLI --> V2
+  V1 --> PW
+  V2 --> PW
+  PW --> STORE
+  STORE --> UI
+  STORE --> MCP
+  STORE -. "Consented summary only" .-> AI
+```
+
+---
+
+## Capabilities at a glance
+
+| Capability | Status | What it does |
+|---|---|---|
+| **V1 Explorer & Guided QA** | Shipped (`1.0.0`+) | Discovers visible controls or replays Chrome Recorder / JSON workflows (`scan`, `guided`, `a11y`), confirms timing/abort/double-submit rules (`3/3`), audits 6 bounded `axe-core` rules, and exports redacted coding-agent briefs or supported Paper & Grain `.spec.ts` files. |
+| **V2 Playwright Preview** | **Engineering preview** *(not production-ready)* | Pairs a developer-owned `@playwright/test` (`1.65.2`) test with the private `@outoforder/playwright` fixture (`ooo.pending`, `ooo.rendered`, `ooo.settled`) and a 7-stage coordinator (`requested → supported → reached → control-valid → intervention-verified → evaluated → confirmed`), including a matched-delay sham control. |
+| **Read-only MCP Server** | **Engineering preview** | `outoforder test mcp --manifest <abs-path>` exposes **9 read-only tools** over stdio (`project_doctor`, `workflow_list`, `workflow_validate`, `run_list`, `coverage_get`, `findings_list`, `finding_get`, `evidence_get`, `runs_compare`). Cannot run tests, start scans, edit files, or drive browsers. |
+| **Adaptive QA Planner** | Optional (key optional) | Computes deterministic local coverage priorities (`priorities()`) offline. When `ADAPTION_API_KEY` + `ADAPTION_MODEL` are configured server-side and the user consents, Adaption proposes structured manual checks validated by `validateAdvice`. |
+
+---
+
+## Try it locally
+
+> **Registry vs. source:** The public registry serves **`1.0.0`** (which predates the V2 preview and MCP integration). Use the **source candidate build (`1.1.0` prepared)** below to run V2 preview, read-only MCP, and the static showcase. See [docs/distribution.md](docs/distribution.md) for full operator settings, Linux Chromium system dependencies, and `v1.1.0` publication commands (for use only after `v1.1.0` release approval).
+
+### Option A: Candidate build from source (`v1.1.0` prepared, Node.js 24+)
 
 ```sh
 npm ci
 npm --prefix dashboard ci
 npm --prefix demo-app ci
 npm pack
-npm install -g ./outoforder-1.0.0.tgz
+npm install -g ./outoforder-1.1.0.tgz   # or use a disposable npm prefix
 outoforder setup
 outoforder demo
 ```
 
-The version is unchanged for local testing. Use a disposable npm prefix to avoid replacing an existing installation. Open **http://127.0.0.1:5174**. The local shop listens on 5173. Stop with Ctrl+C. See [candidate Docker build](docs/distribution.md#runtime).
+Open `http://127.0.0.1:5174` (Paper & Grain demo runs on `http://127.0.0.1:5173`). Select **Paper & Grain · read-only semantic scan**, enter `http://127.0.0.1:5173/shop`, confirm authorization, and click **Run Scan**.
 
-For the standalone visitor experience run `npm --prefix dashboard run build:showcase` and serve only `dashboard/showcase-dist/` from a static server. For a local preview with Python 3, run `python -m http.server 8080 --bind 127.0.0.1 --directory dashboard/showcase-dist` and open http://127.0.0.1:8080/. Never expose the local dashboard, container or Vite proxy as a public site.
-
-### Which workflow fits?
-
-| Surface | Question it answers |
-|---|---|
-| V1 Explorer | What broke when timing changed? Review a baseline, rule, timeline and screenshots. Export evidence or a supported regression. |
-| V2 Playwright Preview | Did two declared reads actually overlap, and did the order matter? Inspect the seven stages and matched-delay control. |
-| Read-only MCP | What did my local run record? Inspect scoped V2 evidence from a coding client. |
-| Adaption Adaptive QA Planner | What should I check next? Optional suggestions use a previewed evidence summary. Local priorities always work without a key. |
-
-The [Playwright adapter](adapters/playwright/README.md) is private and unpublished. V2 execution requires a configured local fixture and approval. See [operations](docs/v2/operations.md). For coordinator development also run `npm --prefix adapters/playwright ci` and `npm --prefix adapters/playwright run build`.
-
-### Evidence at 402b285 · 16 December 2026
-
-| Controlled check | Recorded outcome |
-|---|---|
-| RaceBench across six configurations | 14–19/19 assisted, 4/19 unassisted. Two assisted configurations each emitted an extra finding. |
-| Generated regressions | All 4 failed at intended assertions on buggy fixtures and 4/4 passed on patched fixtures. |
-| Local V2 calibration | 4/6 reached evaluation, 1 confirmed. One case was inapplicable and one inconclusive. |
-| V2 with the Mealie pair | 2/2 positives confirmed and 2/2 fixed counterparts evaluated cleanly. These eight labels include the local six. |
-
-See [methods and limitations](docs/BENCHMARK.md). Run `node --test scripts/report-policy.test.mjs` from source. The [manual CI example](docs/report-ci.md) reads saved V2 data. Its mixed sample exits 2 to flag incomplete coverage.
-
-### Previously published distribution
-
-The following registry commands install the original 1.0.0 release. Use the candidate instructions above for this branch’s features. See [distribution and rollback](docs/distribution.md) and [release notes](docs/semifinal-release.md).
-
-### Docker (Linux amd64, bundled demo)
+### Option B: Published `1.0.0` (Docker Linux `amd64` or npm)
 
 ```sh
-docker pull ghcr.io/out-of-order-riu/outoforder:latest
-docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data ghcr.io/out-of-order-riu/outoforder:latest
+# Docker (bundled Paper & Grain demo at http://127.0.0.1:5173/orders inside container)
+docker pull ghcr.io/out-of-order-riu/outoforder:1.0.0
+docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data ghcr.io/out-of-order-riu/outoforder:1.0.0
+
+# Or native npm (Node.js 24+)
+npm install -g outoforder@1.0.0 && outoforder setup && outoforder demo
 ```
 
-Open **http://127.0.0.1:5174**. Use **http://127.0.0.1:5173/orders** as the Paper & Grain target in the dashboard. Container loopback stays inside Docker. Only publish the dashboard as shown. Reports persist under `/data/runs` in the volume. Press Ctrl+C to stop. Repeat both commands to update.
+### Option C: Standalone static showcase (no scanner/bridge)
 
-### npm (Node.js 24+)
-
-Prefer native npm for authorized local development fixtures. Linux needs [Chromium system libraries](docs/distribution.md).
+No public hosted URL or demo video is published in this repository yet. To preview the interactive Stale Search illustration and recorded V1/V2 findings locally as static HTML:
 
 ```sh
-npm install -g outoforder
-outoforder setup
-outoforder demo
+npm --prefix dashboard run build:showcase
+python -m http.server 8080 --bind 127.0.0.1 --directory dashboard/showcase-dist
 ```
 
-Setup installs and verifies the matching Chromium headless shell. Docker includes it. Open the same dashboard URL. Use `outoforder dashboard` alone for an existing fixture. Stop with Ctrl+C. To update, repeat installation and setup. Dashboard reports go in `%LOCALAPPDATA%\outoforder\runs` or `~/.local/share/outoforder/runs` by default. Set `OUTOFORDER_HOME` to change the data directory.
+Open `http://127.0.0.1:8080/`. Never expose the local dashboard bridge, container, or Vite dev proxy to a non-loopback network.
 
-AI is optional. Set server environment variables `GROQ_API_KEY` and optionally `GROQ_MODEL`, or both `ADAPTION_API_KEY` and `ADAPTION_MODEL`. Keep private evidence local unless you consent to sharing the projected data.
+---
 
-For the search example, select **Paper & Grain · read-only semantic scan**, enter `http://127.0.0.1:5173/shop`, confirm authorization and choose **Run Scan**. Use only disposable local fixtures you control. Even GET requests can have side effects.
+## Read-only MCP & coding agent setup
 
-## Features and evidence
+After installing the candidate package (`v1.1.0` prepared) and running a local V2 test, open **V2 Playwright Preview → Connect a coding agent** in the dashboard or copy a stdio config from [docs/v2/mcp-compatibility.md](docs/v2/mcp-compatibility.md) for [Codex](docs/v2/mcp-compatibility.md#codex), [Claude Code](docs/v2/mcp-compatibility.md#claude-code), or [Google Antigravity](docs/v2/mcp-compatibility.md#google-antigravity).
 
-- Explore visible actions or replay a reviewed workflow. Functional checks, timing experiments and the six-rule accessibility audit have separate outcomes.
-- Inspect the rule, reproduction count, request timeline, screenshots and baseline differences. [This saved report](dashboard/offline-demo/detection-report.json) records duplicate persisted orders in 3/3 attempts. Compare the [baseline](dashboard/offline-demo/screenshots/journey-repeat-click-act-4-create-demo-order-baseline-1.png) and [failing screenshot](dashboard/offline-demo/screenshots/journey-repeat-click-act-4-create-demo-order-dup-1-7.png).
-- Export Markdown or JSON for developer review. Inspect the redacted text before sharing. Playwright source export requires a matching reviewed Paper & Grain search, checkout or history contract and sufficient evidence. Generating source does not execute it.
+![V2 MCP setup panel in the dashboard](docs/images/mcp-1280.png)
 
-## How it works and architecture
+- Use the same project directory and `OUTOFORDER_HOME` as your local run (plus `OUTOFORDER_V2_MANIFEST` for the dashboard `03 / V2 results` tab).
+- Clients launch `node .../dist/engine/cli.js test mcp --manifest /abs/path/outoforder.v2.json` over stdio; live coordinators attach via private per-user Windows named pipe or Unix socket ([docs/v2/coordinator-reads.md](docs/v2/coordinator-reads.md)).
+- Only connect trusted clients; tool summaries may be sent to that client's model provider. See [mobile setup view](docs/images/mcp-375.png) and [mobile showcase view](docs/images/showcase-375.png).
 
-The React dashboard submits an explicitly authorized job to a local Node bridge. The bridge validates scope and launches the TypeScript CLI with fixed arguments. Playwright drives Chromium. The engine records a baseline, selects supported timing changes, checks what actually happened and repeats candidate failures. The dashboard can also read saved JSON and PNG files offline.
+---
 
-**Confirmed** means the report records a violated rule with a confirmed verdict. **Suspected** means a divergence needs review. An inconclusive comparison leaves the outcome open. Missing or unrecognized verdict evidence can remain unclassified. A baseline describes observed behavior and may itself be wrong. Check the intended result with the application owner.
+## Adaption & AI assistance
 
-### AI-assisted workflow
+![Offline Adaptive QA Planner showing synthetic coverage priorities](docs/images/planner.png)
 
-Groq can explain selected finding evidence. The Adaptive QA Planner ranks coverage gaps locally. Adaption can propose manual checks for those priorities after you request analysis. Preview the evidence, opt in separately to sharing context, review the proposed expectation and export the plan. Neither provider decides verdicts or executes checks. See the [synthetic example](docs/judge-demo-guide.md#qa-planner).
+- **What Adaption actually contributes:** OutOfOrder computes coverage gap priorities locally (`priorities()` in `dashboard/src/features/report/advisorEvidence.mjs`) with zero API keys. When `ADAPTION_API_KEY` and `ADAPTION_MODEL` are configured server-side and the operator opts in to sharing the previewed projection (plus optional synthetic developer intent), `dashboard/server/adaption.mjs` calls Adaption's Responses API (with tools, memory, self-improvement, and storage disabled) to propose structured manual follow-up checks (`check`, `expectation`, `prerequisite`, `uncertainty`). Strict server-side validation (`validateAdvice`) blocks invented verdicts, shell commands, URLs, or pass claims.
+- **Groq explainer (separate):** Setting `GROQ_API_KEY` enables natural-language explanations of selected finding evidence.
+- **Honest provider notes:** Neither provider executes checks or decides verdicts. Automated dashboard tests use mock provider responses. One live synthetic verification of Adaption returned HTTP `502` through the client, so no live hosted provider output is claimed in the offline screenshot above ([docs/semifinal-release.md](docs/semifinal-release.md#adaption)).
 
-### Choosing a testing approach
+---
 
-| Approach | What it provides | Where OutOfOrder fits |
-| --- | --- | --- |
-| Playwright or Cypress | Browser automation, assertions and network interception | OutOfOrder uses Playwright and adds experiment selection, replay checks and evidence reports. |
-| Toxiproxy | Network faults between services | Browser observations connect a changed schedule to a visible application rule. |
-| Conventional end-to-end suites | Repeatable checks of specified paths | Use the report to decide which timing case to add to a maintained suite. |
-| Manual QA | Human judgment about intent and unfamiliar workflows | Review ambiguous differences and unsupported paths with the recorded evidence. |
+## Empirical evidence summary
 
-## Testing, benchmarks and limitations
+Measured on baseline [`402b285`](https://github.com/out-of-order-riu/out_of_order_rack_it_up/commit/402b2858b96aaa4c39863e2fa1fa03ebb5bddfb4) (16 December 2026, Windows 10.0.26300, Node 26.13.1, Playwright 1.65.2, Chromium 159.0.8154.6). Full tables, misses, timings, and Wilson intervals are in [docs/BENCHMARK.md](docs/BENCHMARK.md) and [docs/benchmark-results.json](docs/benchmark-results.json).
 
-[RaceBench](benchmarks/racebench/runner.ts) compares confirmations against self-authored synthetic scenarios with buggy and control cases. Confirmed recall counts known buggy cases with a matching confirmation divided by known buggy cases. Suspicions do not count. See [all 12 configurations](docs/BENCHMARK.md) for misses, extra findings and inconclusive experiments. These fixtures cannot estimate field accuracy.
+| Suite / Check | Recorded Result | Scope & Honest Caveat |
+|---|---|---|
+| **RaceBench** (34 synthetic scenarios, 6 configs) | **14–19/19** assisted confirmations vs. **4/19** unassisted; **0/11** no-bug false confirmations | Self-authored synthetic scenarios; 2 assisted configs (`risk-guided`, `adaptive`) emitted 1 extra finding; 12 inconclusive experiments per config (3 expected + `intermittent-failure`). Does not estimate field accuracy. |
+| **Paper & Grain paired checks** | Search `2/17` buggy vs `0/11` fixed; Checkout `1/17` vs `0/14`; History `3/19` vs `0/10` | Generated Playwright regressions failed `4/4` on buggy and passed `4/4` on patched fixtures (`27.5 s`). Separate preset UI test timed out before running. |
+| **V2 labelled calibration** (8 frozen labels) | **2/2** positives confirmed (`12/12` valid each); **2/2** fixed clean (`5/5`, `11/11`); **0/4** false confirmations on evaluated negatives | Includes local controls + Mealie `v3.31.0` / `v3.32.0` (`6 → 6 → 6 → 4 → 4 → 4 → 1` local funnel). `control-abort` inapplicable, `control-no-overlap` inconclusive, `control-impatient` timing-sensitive, `control-unnamed` suspected. **Calibration only** (breaks family caps; not held-out validation). |
+| **MCP & bridge parity** (`a88dcbea` / `63cfece`) | **32/32** V2 MCP/projection/endpoint tests + **2/2** bridge parity tests; **9/9** tools on `2025-11-25` & `2024-11-05` + Codex `0.178.0-alpha.5` `2/2` | Antigravity CLI `1.5.32` verified on earlier branch; authenticated Claude Code in-session calls, full Codex cancellation, and native macOS package smoke remain pending ([docs/v2/mcp-compatibility.md](docs/v2/mcp-compatibility.md)). |
 
-### Reproduce the control cases
+---
 
-From a configured source checkout, run `node dashboard/test/latest-query.mjs`. This [guided synthetic test](dashboard/test/latest-query.mjs) starts its own loopback fixture and prints each run directory. Open its detection JSON to inspect the comparison.
+## CI integration
 
-| Case | Recorded outcome in the refinement check | Interpretation |
-| --- | --- | --- |
-| Buggy | One finding, reproduced 3/3 | Reversing delivery violated the supplied latest-result expectation. |
-| Fixed | Evaluated, zero findings | The same check completed without that violation. |
-| Missing or unstable | Inconclusive, zero trials | Neither run establishes correctness. |
+- **Repository CI ([functional.yml](.github/workflows/functional.yml) & [release.yml](.github/workflows/release.yml)):** Runs cross-OS (`windows-latest`, `macos-latest`, `ubuntu-latest`) packaged smoke checks (`npm run test:package`), fixture/dashboard/demo suites, Docker image smoke (`scripts/distribution.sh`), and protected tag-triggered npm OIDC + GHCR releases.
+- **Report-only V2 CI consumer ([docs/report-ci.md](docs/report-ci.md)):** `node scripts/report-policy.mjs <results.json> [minConfirmed]` evaluates saved V2 projections without launching browsers or AI providers:
 
-The separate [binding integration test](tests/bindingsConfig.test.ts) distinguishes a suspected unbound search difference from a confirmed rule violation on Paper & Grain.
-
-For a paired control, repeat the same local shop check with [FIXED=1](demo-app/README.md). Check the actual response order in both runs. A missed schedule is inconclusive. No confirmed finding establishes only what was observed in scope. Future validation should freeze the rules, use independently authored held-out workflows and report misses, false alarms and inconclusive trials separately.
-
-Run `npm test -- --no-file-parallelism`, `npm --prefix dashboard test` and `npm --prefix demo-app test` after setup. Build the dashboard before `npm --prefix dashboard run test:browser`. See [Contributing](CONTRIBUTING.md) for development and review.
-
-## Source development
-
-OutOfOrder scans authorized running websites and displays the results in a local dashboard. The current dashboard accepts loopback HTTP targets.
-
-See [Blind functional acceptance](FUNCTIONAL_ACCEPTANCE.md) for discovery, reviewed read-only checks, separate reliability and accessibility outcomes, and the comparison matrix.
-
-## Journey reliability and real-world validation
-
-- **Automatic discovery** explores visible controls. On authorized read-only IPv4 loopback fixtures, the CLI's optional `--dependent` flag also probes controls revealed by earlier actions. Discovery and successful replay alone do not confirm a defect.
-- **Guided testing** uses a developer-supplied workflow on a disposable loopback fixture with `--authorized-local-qa`. The CLI checks baseline replay first. With `--evaluate`, supported checks include request aborts and reversed search responses. The [Mealie workflow](samples/guided-mealie-search.json) declares the queries and expected results.
-- **Demonstrated result** — OutOfOrder reproduced a known stale search defect in Mealie v3.31.0 with three confirmations. The same reversal on v3.32.0 produced the expected result. Both used synthetic recipes, controlled browser dates and overlapping requests. Automatic discovery of this workflow remains unverified.
-
-See the [Mealie milestone](MEALIE_MILESTONE.md) for the schedule and limitations. Its run folders, helper scripts and private sessions are local to the original test setup and are excluded from the checkout.
-
-## Recorded guided checks
-
-Export JSON from [Chrome Recorder](https://developer.chrome.com/docs/devtools/recorder/reference) on a disposable local fixture. Keep recordings and session data under ignored `runs/`. From the root with Paper & Grain running:
-
-```powershell
-npm.cmd run outoforder -- guided http://127.0.0.1:5173/orders --authorized-local-qa --recording samples/orders.recorder.json --workflow samples/orders.expect.json --evaluate
+```sh
+node --test scripts/report-policy.test.mjs
+node scripts/report-policy.mjs dashboard/src/showcase/samples/results.json 1   # exits 2 (incomplete/mixed calibration)
 ```
 
-Use one matching navigation and 1–8 main-page primary clicks or text changes with a unique simple CSS ID alternative. Remove an incompatible viewport step in Recorder (fixed desktop 1280×800). Click offsets and alternate locator hints are metadata. Playwright operates on the validated element. Frames, scripts, key presses and additional navigations are rejected. Supply the GET path, result locator and exact expected text independently. For paired search changes, supply `previousText` and use `--evaluate --latest-query <parameter>`. Without evaluation the result covers baseline expectations only.
+Exit codes: `0` (resolved, below threshold), `1` (resolved, threshold reached), `2` (incomplete coverage, abstention, suspected, or timing-sensitive signal), `3` (invalid input/path), `4` (consumer error).
 
-Add `--axe` for a separate read-only replay after three successful baseline checks. [axe-core via Playwright](https://playwright.dev/docs/accessibility-testing) checks the main document for button and link names, image alternatives, labels, page title and document language. The scan has a five-second limit. An unavailable check is inconclusive. Open `detection-report.json` in the dashboard to see rule impacts and up to 20 local targets per rule (240 characters each). Agent exports retain rule IDs, impact and counts and omit selectors. A clean result covers only those rules.
+---
 
-### Independent accessibility check
+## Supported workflows & honest limitations
 
-Accessibility does not need a guided workflow or a passing baseline. Check one authorized loopback page directly:
+- **Loopback & explicit authorization only:** Live scans target `127.0.0.1` / `localhost` with explicit authorization; mutations require `--allow-mutations`, `--disposable-backend`, `--environment isolated-disposable|mock-synthetic`, and a same-origin reset endpoint.
+- **No universal bug discovery:** Semantic races require an operator-declared expectation (`--bindings`, `--workflow`, or V2 test assertions). Unassisted discovery confirms only structural failures (e.g., stuck loading spinners, HTTP errors).
+- **V2 preview boundaries:** `@outoforder/playwright` is `private` and unpublished; V2 v1 protocol supports `read-pair-reorder` on `GET`/`HEAD` reads in `@playwright/test` `1.65.2` + Chromium. Held-out external validation (≥12 families, ≥50 pairs, ≥150 negatives) has not run.
+- **Regressions & evidence exports:** Executable `.spec.ts` export covers supported Paper & Grain search, checkout, and history contracts; other findings export as redacted Markdown/JSON briefs. Always inspect exports and keep traces/sessions out of Git.
 
-```powershell
-npx tsx src/engine/cli.ts a11y http://127.0.0.1:5173/shop --authorized-local-qa
-```
+---
 
-It loads the page once (read-only; out-of-scope and non-GET requests are blocked) and runs the same six bounded axe-core rules. `runs/a11y-<time>/detection-report.json` keeps axe rule IDs, impact, version, affected counts, passed and undecided rules, and a per-module outcome (`completed`, `partial`, `unsupported`, `inconclusive`, `failed` or `not-requested`). Violations are separate from async reliability findings. No AI or API key is used. In the dashboard, choose **Accessibility only** under Guided QA, or open the JSON with **Choose report files**.
+## Documentation
 
-With `guided --axe`, a failed workflow baseline no longer skips accessibility: the page is audited on its own and the report marks that audit as an independent page load. Exit code 2 still means some module was not fully evaluated.
+Browse the full [Documentation Index (`docs/README.md`)](docs/README.md), or jump directly to:
 
-### Read-only search inputs inside forms
+- **Setup & Release:** [Distribution & release runbook](docs/distribution.md) · [Changelog](CHANGELOG.md) · [v1.1.0 candidate notes](docs/semifinal-release.md) · [Judge demo guide](docs/judge-demo-guide.md)
+- **Subpackages:** [Dashboard](dashboard/README.md) · [Paper & Grain demo](demo-app/README.md) · [V2 Playwright adapter](adapters/playwright/README.md) · [Ground-truth harness](harness/v2-ground-truth/README.md)
+- **V2 & MCP:** [V2 protocol](docs/v2/protocol.md) · [V2 evaluation](docs/v2/evaluation.md) · [V2 operations](docs/v2/operations.md) · [Coordinator reads](docs/v2/coordinator-reads.md) · [MCP compatibility & remaining checklist](docs/v2/mcp-compatibility.md)
+- **Benchmarks & Acceptance:** [Benchmark evidence](docs/BENCHMARK.md) · [Blind functional acceptance](FUNCTIONAL_ACCEPTANCE.md) · [Mealie milestone](MEALIE_MILESTONE.md) · [Report-only CI](docs/report-ci.md)
+- **Governance & Provenance:** [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Unresolved provenance draft](docs/provenance-statement-draft.md)
 
-Guided QA refuses controls that belong to an HTML form. A fixture can opt in for one search input by adding `"readOnlySearchForm": true` to the expectations file (also accepted with `--recording`). It then accepts a focus click and typing on a text or search input only when its form uses `method="get"`, submits to the same origin and has no password or file input. Submit buttons, POST forms, cross-origin actions and every other form control stay refused, the scanner never presses Enter or submits the form, and non-GET requests are still blocked. Refused workflows are reported as `unsupported`. Check with `node dashboard/test/search-form-cli.mjs`.
-
-For an evaluated workflow, add `--trace` to capture the first attempted perturbation only. Open it locally with `node node_modules/playwright/cli.js show-trace .outoforder/traces/<run-name>.zip` after substituting the run folder name. Traces can contain private DOM, cookies and network data. Keep them out of imports, uploads and shared evidence. No perturbation means no trace.
-
-## Run the dashboard with the demo shop
-
-Use PowerShell and Node.js 24 or newer. From this repository root, install dependencies and build the scanner once:
-
-```powershell
-npm.cmd ci
-npm.cmd run build
-node node_modules/playwright/cli.js install chromium --only-shell
-cd demo-app
-npm.cmd ci
-cd ../dashboard
-npm.cmd ci
-```
-
-Return to the repository root with `cd ..`. Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Demo.ps1` and open [the dashboard](http://127.0.0.1:5174/). Choose **Guided QA** for an Orders baseline or failure recovery check. Stop script-owned services with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Stop-Demo.ps1`.
-
-For manual startup, use three terminals:
-
-| Terminal | Commands | Address |
-| --- | --- | --- |
-| Demo shop | `cd demo-app` then `npm.cmd run dev` | `http://127.0.0.1:5173/` |
-| Scan bridge | `cd dashboard` then `npm.cmd run bridge` | `http://127.0.0.1:5175/` |
-| Dashboard UI | `cd dashboard` then `npm.cmd run dev` | `http://127.0.0.1:5174/` |
-
-Run each terminal's commands from the repository root. Open the dashboard UI, enter `http://127.0.0.1:5173/orders`, confirm authorization, and select **Run Scan**. You can switch to **Scan report** while it runs; the status remains visible and the report opens when complete. A scan may take several minutes. Use **Open existing report** to inspect a saved JSON report instead.
-
-If the scanner says Chromium is missing, restart the bridge after installing it with the command above. If you use a custom browser installation, set `$env:PLAYWRIGHT_BROWSERS_PATH` in the bridge terminal before `npm.cmd run bridge`.
-
-See [dashboard/README.md](dashboard/README.md) for report import, regression export, checks and current limitations. See [demo-app/README.md](demo-app/README.md) for the buggy/fixed demo modes.
-
-## Scan modes
-
-- Standard: read-only black-box scan (default).
-- Paper & Grain semantic: target `/shop` or `/` for bound search, or `/orders` for failure recovery. Only the selected page is explored.
-- Paper & Grain disposable checkout: start a dedicated demo instance with `$env:DEMO_RESET='1'` in its PowerShell terminal, target `/checkout`, and explicitly confirm disposable authorization. Resets erase every demo session. Do not use this preset on shared or production data.
-
-For the React demo, set `PORT=5176` (PowerShell: `$env:PORT='5176'`) to avoid the dashboard bridge's default port 5175. C6 acceptance passed for the v0.2.0 product checkpoint; the historical test matrix was recorded in the local, untracked CHECKPOINT_V0.2.0.md.
-
-## Team and license
-
-Built by [out-of-order-riu](https://github.com/out-of-order-riu/out_of_order_rack_it_up) · [MIT](LICENSE) · [Security](SECURITY.md).
+Built by [out-of-order-riu](https://github.com/out-of-order-riu/out_of_order_rack_it_up) · [MIT](LICENSE)
