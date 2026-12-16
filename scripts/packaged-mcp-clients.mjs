@@ -12,8 +12,9 @@ import { runJob, seeded, seededCase, SECRETS, unlock } from '../tests/v2/read-fi
 const HARNESS_VERSION = '1.0.0';
 const exec = promisify(execFile);
 
-async function withPeer(command, args, { dir, env, mcp }, check) {
-  const label = mcp ? 'Independent MCP client' : 'Codex app-server';
+async function withPeer(command, args, { dir, env, protocol }, check) {
+  const label = { mcp: 'Independent MCP client', codex: 'Codex app-server', acp: 'Antigravity ACP' }[protocol];
+  const jsonrpc = protocol !== 'codex';
   const child = spawn(command, args, { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const closed = once(child, 'close').catch(error => [error.code, null]);
   const pending = new Map();
@@ -33,8 +34,12 @@ async function withPeer(command, args, { dir, env, mcp }, check) {
     try {
       const frame = JSON.parse(line);
       assert(frame && typeof frame === 'object' && !Array.isArray(frame));
-      if (mcp) assert.equal(frame.jsonrpc, '2.0');
+      if (jsonrpc) assert.equal(frame.jsonrpc, '2.0');
       if (frame.id === undefined) return;
+      if (protocol === 'acp' && frame.method) {
+        send({ id: frame.id, error: { code: -32601, message: 'Client method unavailable' } });
+        return;
+      }
       const reply = pending.get(frame.id);
       if (reply) reply(frame);
       else unexpectedReply = true;
@@ -42,8 +47,8 @@ async function withPeer(command, args, { dir, env, mcp }, check) {
       invalidFrame = true;
     }
   });
-  const send = frame => child.stdin.write(JSON.stringify(mcp ? { jsonrpc: '2.0', ...frame } : frame) + '\n');
-  const replyTo = async (method, params) => {
+  const send = frame => child.stdin.write(JSON.stringify(jsonrpc ? { jsonrpc: '2.0', ...frame } : frame) + '\n');
+  const replyTo = async (method, params, timeout = 20_000) => {
     const id = ++nextId;
     const reply = new Promise(resolve => pending.set(id, resolve));
     try {
@@ -51,7 +56,7 @@ async function withPeer(command, args, { dir, env, mcp }, check) {
       const response = await Promise.race([
         reply,
         closed.then(([code]) => { throw new Error(`${label} exited (${code}) during ${method}`); }),
-        delay(20_000, null, { ref: false }),
+        delay(timeout, null, { ref: false }),
       ]);
       assert(response, `${label} timed out during ${method}`);
       return response;
@@ -62,8 +67,8 @@ async function withPeer(command, args, { dir, env, mcp }, check) {
   try {
     await check({
       replyTo,
-      async request(method, params) {
-        const reply = await replyTo(method, params);
+      async request(method, params, timeout) {
+        const reply = await replyTo(method, params, timeout);
         assert(Object.hasOwn(reply, 'result'), `${label} rejected ${method} (RPC code ${reply.error?.code})`);
         return reply.result;
       },
@@ -75,8 +80,8 @@ async function withPeer(command, args, { dir, env, mcp }, check) {
       },
     });
     child.stdin.end();
-    const exit = await Promise.race([closed, delay(mcp ? 10_000 : 30_000, null, { ref: false })]);
-    if (mcp || exit) assert.deepEqual(exit, [0, null], `${label} did not exit cleanly on EOF`);
+    const exit = await Promise.race([closed, delay(protocol === 'mcp' ? 10_000 : 30_000, null, { ref: false })]);
+    if (protocol !== 'codex' || exit) assert.deepEqual(exit, [0, null], `${label} did not exit cleanly on EOF`);
     assert(!invalidFrame, `${label} emitted invalid protocol output`);
     assert(!unexpectedReply, `${label} returned an unexpected reply, including a possible cancelled read reply`);
     assert(!privateOutput, `${label} disclosed seeded private evidence`);
@@ -137,7 +142,7 @@ async function checkReads(call, fixture, structured) {
 
 async function checkGeneric(launch, fixture) {
   for (const protocolVersion of ['2025-11-25', '2024-11-05']) {
-    await withPeer(launch.command, launch.args, { ...launch, mcp: true }, async peer => {
+    await withPeer(launch.command, launch.args, { ...launch, protocol: 'mcp' }, async peer => {
       const hello = await peer.request('initialize', {
         protocolVersion, capabilities: {}, clientInfo: { name: 'outoforder-packaged-client', version: HARNESS_VERSION },
       });
@@ -174,7 +179,7 @@ async function checkCodex(command, launch, fixture) {
   let cleanExits = 0;
   for (let connection = 0; connection < 2; connection++) {
     const closed = await withPeer(command, ['app-server', '--stdio'], {
-      ...launch, env: { ...launch.env, CODEX_HOME: codexDir },
+      ...launch, protocol: 'codex', env: { ...launch.env, CODEX_HOME: codexDir },
     }, async peer => {
       await peer.request('initialize', { clientInfo: { name: 'outoforder-client-check', version: HARNESS_VERSION } });
       peer.notify('initialized');
@@ -230,11 +235,12 @@ async function checkAntigravity(command, launch, fixture) {
   assert.equal(process.platform, 'win32', 'The isolated Antigravity CLI check uses a temporary Windows user profile');
   const profile = join(launch.dir, 'antigravity profile');
   const configDir = join(profile, '.gemini', 'config');
-  await mkdir(configDir, { recursive: true });
+  const settingsDir = join(profile, '.gemini', 'antigravity-cli');
+  await Promise.all([mkdir(configDir, { recursive: true }), mkdir(settingsDir, { recursive: true })]);
   const tools = Object.fromEntries(launch.toolNames.map(name => [name, { eager: true }]));
   const config = { mcpServers: { outoforder: { ...stdioConfig(launch), tools } } };
   await writeFile(join(configDir, 'mcp_config.json'), JSON.stringify(config));
-  const settings = join(profile, 'check-settings.json');
+  const settings = join(settingsDir, 'settings.json');
   await writeFile(settings, JSON.stringify({
     permissions: { allow: launch.toolNames.map(name => `mcp(outoforder/${name})`) },
   }));
@@ -264,7 +270,7 @@ async function checkAntigravity(command, launch, fixture) {
     `Call mcp_outoforder_runs_compare with before ${before} and after ${after}.`,
     'Report the tool results briefly. Do not use shell, file, browser or other tools.',
   ].join(' ');
-  for (let connection = 0; connection < 2; connection++) {
+  const headless = async prompt => {
     let output;
     try {
       ({ stdout: output } = await exec(command, [
@@ -274,7 +280,12 @@ async function checkAntigravity(command, launch, fixture) {
       throw new Error(`Antigravity headless run failed (${error.code ?? error.signal ?? 'unknown error'})`);
     }
     assert(!SECRETS.some(secret => output.includes(secret)), 'Antigravity disclosed seeded private evidence');
-    const events = output.trim().split(/\r?\n/).map(line => JSON.parse(line));
+    return output.trim().split(/\r?\n/).map(line => JSON.parse(line));
+  };
+  const completedTools = events => events.map(event => event.step_update)
+    .filter(step => step?.state === 'DONE' && step.step_type === 'tool');
+  for (let connection = 0; connection < 2; connection++) {
+    const events = await headless(prompt);
     const available = events.find(event => event.event === 'init')?.init?.tools ?? [];
     const eager = available.filter(name => name.startsWith(prefix)).map(name => name.slice(prefix.length));
     const cacheDir = join(profile, '.gemini', 'antigravity-cli', 'mcp', 'outoforder');
@@ -285,14 +296,50 @@ async function checkAntigravity(command, launch, fixture) {
     const schemas = cache.filter(name => name.endsWith('.json')).map(name => name.slice(0, -5));
     assert.deepEqual([...new Set([...eager, ...schemas])].sort(), launch.toolNames,
       'Antigravity did not discover all nine tools');
-    const steps = events.map(event => event.step_update).filter(step => step?.state === 'DONE' && step.step_type === 'tool');
+    const steps = completedTools(events);
     for (const [name, value] of Object.entries(expected)) {
-      const step = steps.find(entry => entry.tool_name === prefix + name && !entry.tool_info?.error);
-      assert(step && JSON.stringify(step.tool_info?.output ?? '').includes(value), `Antigravity did not return expected ${name} evidence`);
+      assert(steps.some(step => step.tool_name === prefix + name && !step.tool_info?.error &&
+        JSON.stringify(step.tool_info?.output ?? '').includes(value)), `Antigravity did not return expected ${name} evidence`);
     }
     assert.equal(events.at(-1)?.result?.status, 'SUCCESS', 'Antigravity turn did not complete');
     console.log('Antigravity CLI %s connection %s passed discovery and reads', version.trim(), connection + 1);
   }
+
+  await withPeer(command, ['acp', '--disable-telemetry'], { dir: cwd, env, protocol: 'acp' }, async peer => {
+    const hello = await peer.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+    assert.equal(hello.protocolVersion, 1);
+    const { sessionId } = await peer.request('session/new', { cwd, mcpServers: [] });
+    const livePrompt = [
+      { type: 'text', text: `Call only mcp_outoforder_coverage_get for jobId ${fixture.jobId}. Use no other tools.` },
+    ];
+    const readLive = async cancel => {
+      let turn;
+      await fixture.withPendingRead(async arrived => {
+        turn = peer.request('session/prompt', { sessionId, prompt: livePrompt }, 70_000);
+        assert.equal(await Promise.race([arrived, turn.then(() => false), delay(60_000, false, { ref: false })]), true,
+          'Antigravity did not reach the pending live read');
+        if (cancel) {
+          peer.notify('session/cancel', { sessionId });
+          assert.equal((await turn).stopReason, 'cancelled');
+        }
+      });
+      if (!cancel) assert.equal((await turn).stopReason, 'end_turn');
+    };
+    await readLive(true);
+    await readLive(false);
+  });
+  console.log('Antigravity CLI %s cancelled a pending live read through ACP', version.trim());
+
+  const missing = 'job-g6-missing001';
+  const denied = await headless(`Call only mcp_outoforder_coverage_get with jobId ${missing}. Report the tool error. Use no other tools.`);
+  const step = denied.map(event => event.step_update)
+    .findLast(entry => entry?.tool_name === prefix + 'coverage_get' && entry.tool_info);
+  assert(step, 'Antigravity did not issue the missing-job request');
+  const details = JSON.stringify(step.tool_info ?? '');
+  const response = denied.at(-1)?.result?.response ?? '';
+  assert(/not-found|no such job/i.test(details) || (step.tool_info?.error && /not.found|no such job/i.test(response)),
+    'Antigravity did not report the missing-job denial');
+  console.log('Antigravity CLI %s reported the missing-job denial', version.trim());
 }
 
 export async function checkClients(options, { codex, claude, agy }) {
@@ -309,6 +356,7 @@ export async function checkClients(options, { codex, claude, agy }) {
   const store = openEvidenceStore(join(home, 'evidence'));
   const ctx = { ledger, store, project, projectScope };
   let endpoint;
+  let heartbeat;
   try {
     const confirmed = await runJob(ctx, seededCase, seeded(), 'g6-confirmed');
     const fixed = await runJob(ctx, seededCase, seeded(fixedRun()), 'g6-fixed', { verifyFix: true });
@@ -319,7 +367,7 @@ export async function checkClients(options, { codex, claude, agy }) {
     assert(ledger.acquireLease(project, jobId, 'starting', 300_000).ok);
     const holder = READ_LEASE_PREFIX + 'g6-client-check';
     const listCases = store.listCases.bind(store);
-    const cancelRead = async peer => {
+    const withPendingRead = async check => {
       const arrived = Promise.withResolvers();
       const release = Promise.withResolvers();
       store.listCases = async id => {
@@ -330,23 +378,29 @@ export async function checkClients(options, { codex, claude, agy }) {
         return listCases(id);
       };
       try {
-        const requestId = peer.startRead({ name: 'coverage_get', arguments: { jobId } });
-        assert(await Promise.race([arrived.promise, delay(5_000, false, { ref: false })]),
-          'The cancelled read never reached the live coordinator');
-        peer.notify('notifications/cancelled', { requestId, reason: 'compatibility check' });
-        await peer.request('ping');
+        await check(arrived.promise);
       } finally {
         store.listCases = listCases;
         release.resolve();
       }
       assert.equal(ledger.getJob(jobId).state, 'control');
       assert.equal(ledger.liveLease(project, jobId), holder);
+    };
+    const cancelRead = async peer => {
+      await withPendingRead(async arrived => {
+        const requestId = peer.startRead({ name: 'coverage_get', arguments: { jobId } });
+        assert(await Promise.race([arrived, delay(5_000, false, { ref: false })]),
+          'The cancelled read never reached the live coordinator');
+        peer.notify('notifications/cancelled', { requestId, reason: 'compatibility check' });
+        await peer.request('ping');
+      });
       const live = await peer.request('tools/call', { name: 'coverage_get', arguments: { jobId } });
       assert.equal(live.structuredContent?.state, 'control');
     };
     endpoint = await startReadEndpoint(ctx, jobId, () => ledger.liveLease(project, jobId) === holder);
     assert(ledger.renameLiveLease(project, 'starting', holder));
-    const fixture = { project, confirmed, fixed, jobId, cancelRead };
+    heartbeat = setInterval(() => ledger.heartbeat(project, holder, 300_000), 30_000).unref();
+    const fixture = { project, confirmed, fixed, jobId, cancelRead, withPendingRead };
     const checks = [() => checkGeneric(launch, fixture)];
     if (claude) checks.push(() => checkClaude(claude, launch));
     if (agy) checks.push(() => checkAntigravity(agy, launch, fixture));
@@ -358,6 +412,7 @@ export async function checkClients(options, { codex, claude, agy }) {
     }
     if (failures.length) throw new AggregateError(failures, 'Packaged MCP client checks failed');
   } finally {
+    clearInterval(heartbeat);
     endpoint?.close();
     ledger.close();
     await unlock(home);

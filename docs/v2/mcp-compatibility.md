@@ -7,11 +7,11 @@ Windows 11 NT `10.0.26300`, Node `24.14.0`, npm `11.9.0` and a locally built `ou
 | Client | Version | Negotiated protocol | Observed result |
 | --- | --- | --- | --- |
 | Independent JSON-RPC harness | 1.0.0 | `2025-11-25`, `2024-11-05` | Passed discovery and all nine calls with matching JSON text and structured content on the newer protocol and text fallback on the older one. Verified the comparison, denied input and start, pending read cancellation with the live lease intact, reconnect and clean EOF. |
-| Codex app-server | 0.178.0-alpha.5 | Unreported by app-server | Discovered all nine tools, checked the reads and denial, and reconnected in a second process. The first process required termination after the 30-second EOF deadline. The second exited normally. Pending-read cancellation and fallback remain unverified in Codex. |
+| Codex app-server | 0.178.0 and 0.178.0-alpha.5 | Unreported by app-server | Both versions discovered all nine tools, completed the project, history, coverage, evidence and comparison reads, denied `run_start` and reconnected. The final stable Codex-only rerun exited 0 with both connections closing cleanly. Earlier runs with both versions sometimes exceeded the 30-second EOF deadline. Codex cancellation and fallback remain unverified. |
 | Claude Code | 2.1.349 | Unreported by `mcp list` | Connected twice using a temporary profile. The profile reported signed out, so in-session tool calls and cancellation remain unverified. |
-| Google Antigravity | CLI 1.5.32 and App 2.1.4.0 | Pending verification | CLI workspace configuration check in progress. App workflow remains untested. |
+| Google Antigravity CLI | 1.5.32 | Unreported by headless CLI or ACP | Discovered all nine tools, completed project, history, coverage, evidence and comparison reads in two separate headless processes, and reported the missing-job denial. ACP cancelled a pending live read and read the same job again with its lease intact. The desktop App 2.1.4.0 remains untested. |
 
-The client matrix covers Windows on the versions above. Linux and macOS G6 client combinations remain untested. The G5 package smoke passed locally on Windows and Debian Linux. **G5 remains blocked** on hosted results for Windows, macOS and Linux, including native macOS packaging and lifecycle evidence. G6 final sign-off depends on G5. [Distribution runbook](../distribution.md)
+The client matrix covers Windows on the versions above. Linux and macOS G6 client combinations remain untested. **G6 remains blocked** on consistent Codex shutdown and cancellation evidence, authenticated Claude Code workflow verification, and G5. The G5 package smoke passed locally on Windows and Debian Linux. **G5 remains blocked** on hosted results for Windows, macOS and Linux, including native macOS packaging and lifecycle evidence. [Distribution runbook](../distribution.md)
 
 ## Rerun the packaged check
 
@@ -22,7 +22,7 @@ npm run test:mcp:clients
 npm run test:mcp:clients -- --codex "/absolute/path/to/codex" --claude "/absolute/path/to/claude" --agy "/absolute/path/to/agy"
 ```
 
-Pass any subset of the client flags. Pass `--tarball "/absolute/path/to/outoforder-1.0.0.tgz"` to reuse an existing local archive. The harness prints the tarball SHA-512, uses temporary client settings and removes the fixture when it exits. The independent harness and Codex app-server calls run without a model turn. Claude Code's `mcp list` checks server connectivity. On Windows, the Antigravity flag loads configuration from a temporary profile and runs headless model turns against synthetic data. See the [distribution runbook](../distribution.md) for the separate `npm run test:package` check with Chromium.
+Pass any subset of the client flags. Pass `--tarball "/absolute/path/to/outoforder-1.0.0.tgz"` to reuse an existing local archive. The harness prints the tarball SHA-512, uses temporary client settings and removes the fixture when it exits. The independent harness and Codex app-server calls run without a model turn. Claude Code's `mcp list` checks server connectivity. On Windows, the Antigravity flag uses the local CLI's available credentials and runs headless and ACP model turns against synthetic data in a temporary profile. See the [distribution runbook](../distribution.md) for the separate `npm run test:package` check with Chromium.
 
 For a full client run, record the advertised nine tools, call `project_doctor`, and use `run_list` to get the job IDs. Read the confirmed job with `coverage_get` and `finding_get`, then use one of the finding's attempt IDs with `evidence_get`. Compare the confirmed and fixed jobs using `runs_compare` and expect `absent` for the matched finding. Verify that `run_start` is denied. Cancel a pending live read using the client's cancellation control, read the live job again, and then close and reopen the client. Record which protocol and result formats are observable in that client.
 
@@ -69,4 +69,33 @@ Use this JSON with `claude --strict-mcp-config --mcp-config /absolute/path/to/mc
 
 ### Google Antigravity
 
-The vendor documents stdio configuration with `command`, `args` and `env`, and workspace-local `.agents/mcp_config.json` for the Antigravity CLI. Add an OutOfOrder example here after it passes a real packaged connection in Antigravity. [Antigravity MCP documentation](https://antigravity.google/docs/mcp/)
+Save this JSON as `.gemini/config/mcp_config.json` in the Antigravity CLI profile. The Windows harness verifies this path in a temporary profile and scopes headless approval to the nine OutOfOrder tools. It checks discovery in the streamed tool inventory and schema cache. [Antigravity MCP configuration](https://antigravity.google/docs/mcp/) · [Headless CLI](https://antigravity.google/docs/cli/headless/)
+
+```json
+{
+  "mcpServers": {
+    "outoforder": {
+      "command": "/absolute/path/to/node",
+      "args": [
+        "/absolute/install/node_modules/outoforder/dist/engine/cli.js",
+        "test",
+        "mcp",
+        "--manifest",
+        "/absolute/project/outoforder.v2.json"
+      ],
+      "env": { "OUTOFORDER_HOME": "/absolute/path/to/disposable store" },
+      "tools": {
+        "coverage_get": { "eager": true },
+        "evidence_get": { "eager": true },
+        "finding_get": { "eager": true },
+        "findings_list": { "eager": true },
+        "project_doctor": { "eager": true },
+        "run_list": { "eager": true },
+        "runs_compare": { "eager": true },
+        "workflow_list": { "eager": true },
+        "workflow_validate": { "eager": true }
+      }
+    }
+  }
+}
+```

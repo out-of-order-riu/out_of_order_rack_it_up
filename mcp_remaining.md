@@ -8,7 +8,7 @@
 | MCP protocol | The official SDK serves the nine read-only tools over stdio. The generic packaged harness verified structured results with `2025-11-25` and text fallback with `2024-11-05`. It also checked cancellation, a second connection, denied calls and clean EOF. [Server](src/v2/mcp/server.ts) · [Packaged harness](scripts/packaged-mcp-clients.mjs) |
 | CLI, dashboard and MCP parity | Shared projections serve stored results. A leased coordinator advertises a private live read endpoint using a current-user Windows pipe or Unix socket. Local tests cover interruption and recovery. [Coordinator reads](docs/v2/coordinator-reads.md) |
 | G5 packaging | The install-and-run smoke passed on Windows and Debian Linux. The hosted Windows, macOS and Linux matrix remains unverified, including the native macOS install and lifecycle check. [Functional workflow](.github/workflows/functional.yml) · [Distribution](docs/distribution.md) |
-| G6 client compatibility | The independent packaged check passed on Windows. The dated client matrix tracks the outstanding client evidence separately. Final G6 sign-off requires G5. [Client compatibility](docs/v2/mcp-compatibility.md) |
+| G6 client compatibility | On Windows the independent harness and Antigravity CLI workflows passed, Codex completed reads and reconnect, and Claude Code passed two connection checks. The client matrix records the outstanding lifecycle and workflow checks. Final G6 sign-off requires G5. [Client compatibility](docs/v2/mcp-compatibility.md) |
 
 ## Remaining MCP work
 

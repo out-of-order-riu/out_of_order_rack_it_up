@@ -21,13 +21,14 @@ This file is the working handoff for MCP. [mcp_remaining.md](mcp_remaining.md) i
 | G3 | passed | G1, G2 for end-to-end checks | Evidence privacy, compatibility and parity, B with A on CLI and dashboard |
 | G4 | passed | G3 shared reads | Local coordinator attachment, A with B reviewing contracts |
 | G5 | blocked | G2 and G3, retest after G4 | Installed package passed on Windows and Linux. Hosted matrix evidence, including native macOS, is pending, A |
-| G6 | blocked | G4 and G5 for final sign-off | Independent packaged client passed on Windows. Branded client evidence is tracked in the compatibility matrix, A and B |
+| G6 | blocked | G4 and G5 for final sign-off | Windows independent harness and Antigravity CLI workflow passed. Codex shutdown and cancellation, authenticated Claude Code calls and untested combinations are tracked in the compatibility matrix, A and B |
 
 **Remaining scope** — hosted package verification and outstanding checks in the G6 client matrix.
 
 ### Latest checkpoint
 
-- **2026-12-17, G6 blocked on remaining evidence** — `main` at `402b285` with uncommitted G1–G6 work. `npm run test:mcp:clients` uses the G5 install path and independently checks the nine tools, confirmed/fixed comparison, denial, cancellation under a live lease, reconnect and EOF. The Windows `npm.cmd run test:package` rerun passed with the same tarball SHA-512 as the G6 harness. Root lint, typecheck and diff checks passed. The [compatibility matrix](docs/v2/mcp-compatibility.md) records versions, checks, limitations and rerun commands. [Remaining MCP work](mcp_remaining.md) tracks the outstanding client and product gates.
+- **2026-12-17, G6 blocked on remaining evidence** — `feature/mcp-partial-final-implementations` at `153516b` with uncommitted G6 follow-up. `npm run test:mcp:clients` uses the G5 install path and independently checks the nine tools, confirmed/fixed comparison, denial, cancellation under a live lease, reconnect and EOF. The Windows `npm.cmd run test:package` rerun passed with the same tarball SHA-512 as the G6 harness. Root lint, typecheck and diff checks passed. The [compatibility matrix](docs/v2/mcp-compatibility.md) records versions, checks, limitations and rerun commands. [Remaining MCP work](mcp_remaining.md) tracks the outstanding client and product gates.
+- **Codex focus** — The final isolated Windows rerun with stable Codex `0.178.0` exited 0. It discovered all nine tools, verified project, history, coverage, evidence and comparison reads, denied `run_start` and closed both app-server processes cleanly. Earlier runs intermittently exceeded the 30-second EOF deadline. Rerun with `npm run test:mcp:clients -- --codex <absolute-executable>`. Keep G6 blocked pending the remaining client evidence and G5.
 
 ### G5 checkpoint
 
@@ -71,7 +72,7 @@ Next gate or unfinished step, first file to open and next command
 - 2026-12-16 — G3 passed on Windows. Project-scoped JSON commands and the shared evidence reader passed targeted MCP 27/27, serial V2 141/141 and dashboard 65/65. The compiled CLI, HTTP bridge and SDK client agreed on the seeded fixture.
 - 2026-12-16 — G4 passed. The coordinator owns the private read endpoint. Windows serial V2 142/142 and dashboard 65/65 passed. Ubuntu under WSL2 passed targeted IPC, ledger crash and MCP stdio 7/7 and dashboard V2 2/2.
 - 2026-12-16 — G5 packaging and CI implementation complete. Windows and Debian container installed package smoke passed. Windows serial root tests passed 372/372. G5 sign-off remains blocked on hosted matrix results, including native macOS.
-- 2026-12-17 — G6 independent packaged harness passed on Windows with MCP `2025-11-25` and `2024-11-05`. Branded client results and blockers are recorded in the compatibility matrix.
+- 2026-12-17 — G6 independent packaged harness passed on Windows with MCP `2025-11-25` and `2024-11-05`. Codex verified reads and reconnect, Claude Code connected twice, and Antigravity CLI passed discovery, reads, denial, reconnect and live cancellation. The compatibility matrix records remaining checks.
 
 ## Architecture and invariants
 
@@ -186,12 +187,12 @@ The current MCP and dashboard open SQLite and evidence directly. The planned pri
 
 Use the same installed executable, argument vector, absolute manifest and isolated home for all clients. Use a temporary client configuration where supported. Avoid modifying a developer's persistent settings without instruction. Run a real initialization, list all nine tools, inspect the project, list jobs, fetch coverage and evidence, compare two runs, test a denied call, cancel a pending read, reconnect and close. Verify fallback behavior where supported. Capture actual versions and failures.
 
-| Client | Baseline evidence | Evidence still required |
+| Client | Observed evidence | Evidence still required |
 | --- | --- | --- |
-| Independent generic MCP harness | Source CLI JSON-RPC smoke test | Independent packaged protocol and lifecycle run |
-| Codex | Example in adapter README | Installed version and complete workflow |
-| Claude Code | Example in adapter README | Installed version and complete workflow |
-| Google Antigravity | No example in adapter README | Installed version, complete workflow and tested configuration |
+| Independent generic MCP harness | Windows packaged protocol and lifecycle passed | Record Linux and macOS client combinations as untested |
+| Codex | Windows packaged discovery, reads, denial and reconnect | Consistent clean shutdown, pending-read cancellation and protocol/fallback evidence where exposed |
+| Claude Code | Windows packaged `mcp list` connected twice from a temporary profile | Authenticated tool calls, cancellation and protocol/fallback evidence where exposed |
+| Google Antigravity | Windows CLI configuration, discovery, reads, denial, reconnect and live cancellation passed | Document that the desktop App was untested and the CLI did not report its negotiated MCP revision |
 
 **Exit** — Put a dated matrix and validated examples in the adapter README or a linked V2 compatibility document. Include package version, OS, Node, client version, negotiated protocol, results, known limitations and rerun command. Identify untested combinations explicitly. Reconcile [mcp_remaining.md](mcp_remaining.md) with the verified results. Update the checkpoint and identify any outstanding product gates.
 
