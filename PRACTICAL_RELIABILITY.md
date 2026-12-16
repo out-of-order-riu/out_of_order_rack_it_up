@@ -1,10 +1,12 @@
 # Practical local reliability testing
 
+> **Historical test log (`codex/journey-reliability`, `10dc830`).** Preserved as local engineering evidence. References to `runs/stable`, `runs/showcase/`, and port `5204` reflect that isolated test setup.
+
 Tested feature branch codex/journey-reliability at 10dc830e5584802653b422e542a690686d1070dc. Use this checkout (runs/stable), not the historical dashboard. Local evidence is ignored by Git.
 
 ## Demonstration
 
-Open [the feature dashboard](http://127.0.0.1:5204/). On Overview choose Open existing report. Select all files from **one** folder in [runs/showcase](runs/showcase/). Expand Workflow screenshots or open a finding. Each folder has a report, scope audit and referenced PNGs. Chromium verified all nine imports. The existing dashboard at 5194 belongs to the earlier validation checkout.
+Open [the feature dashboard](http://127.0.0.1:5204/). On Overview choose Open existing report. Select all files from **one** folder in `runs/showcase/` (local gitignored evidence directory). Expand Workflow screenshots or open a finding. Each folder has a report, scope audit and referenced PNGs. Chromium verified all nine imports. The existing dashboard at 5194 belongs to the earlier validation checkout.
 
 From the original outoforder folder, if services have stopped, use PowerShell.
 

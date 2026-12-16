@@ -1,7 +1,17 @@
 {
   "name": "outoforder",
-  "version": "1.0.0",
-  "description": "OutOfOrder local web reliability scanner, report dashboard and Paper & Grain demo",
+  "version": "1.1.0",
+  "description": "Local web async reliability scanner, report dashboard, V2 Playwright preview, and read-only MCP evidence server",
+  "homepage": "https://github.com/out-of-order-riu/out_of_order_rack_it_up#readme",
+  "keywords": [
+    "playwright",
+    "reliability",
+    "race-conditions",
+    "qa",
+    "web-testing",
+    "mcp",
+    "accessibility"
+  ],
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
