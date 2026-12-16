@@ -52,6 +52,7 @@ export const GrantSchema = z.strictObject({
   schemaVersion: z.literal(1),
   grantId: OpaqueId,
   project: Slug,
+  projectScope: Sha256.optional(),
   caseId: Slug,
   planDigest: Sha256,
   origin: Text(100),
@@ -76,11 +77,11 @@ export function isLoopbackOrigin(origin: string): boolean {
 export type GrantCheck = { ok: true } | { ok: false; reason: 'invalid' | 'wrong-project' | 'wrong-case' | 'plan-changed' | 'wrong-origin' | 'not-yet-valid' | 'expired' };
 
 /** Is this grant valid for exactly this run? Any mismatch refuses; nothing is inferred. */
-export function checkGrant(input: unknown, want: { project: string; caseId: string; planDigest: string; origin: string; now: Date }): GrantCheck {
+export function checkGrant(input: unknown, want: { project: string; projectScope?: string; caseId: string; planDigest: string; origin: string; now: Date }): GrantCheck {
   const parsed = GrantSchema.safeParse(input);
   if (!parsed.success) return { ok: false, reason: 'invalid' };
   const g = parsed.data;
-  if (g.project !== want.project) return { ok: false, reason: 'wrong-project' };
+  if (g.project !== want.project || g.projectScope !== want.projectScope) return { ok: false, reason: 'wrong-project' };
   if (g.caseId !== want.caseId) return { ok: false, reason: 'wrong-case' };
   if (g.planDigest !== want.planDigest) return { ok: false, reason: 'plan-changed' };
   if (g.origin !== want.origin) return { ok: false, reason: 'wrong-origin' };

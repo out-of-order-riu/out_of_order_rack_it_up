@@ -24,6 +24,8 @@ docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data outoforder:tes
 
 Docker and the CI distribution artifact use the fixed filename `release.tgz` for the same package bytes. The local commands above copy the versioned file to that name, while CI renames it. Repeat the pack and copy steps before rebuilding the image. Docker installs production dependencies from the root lockfile.
 
+Run `npm run test:package` from the checkout after installing the root, dashboard and demo dependencies and the matching Chromium headless shell. Leave loopback port 5174 free. The smoke check builds and packs the npm tarball, prints its SHA-512, and installs it into a temporary project with a private data directory. It exercises the installed CLI, both dashboard modes, and MCP reconnection to a synthetic live coordinator before checking stored results. Functional CI runs this check on Node 24 on Windows, macOS and Linux.
+
 ## Operator settings
 
 - Windows and Linux use Node 24+ for npm. On supported Debian/Ubuntu hosts an administrator can install native libraries with `npx --yes playwright@1.65.2 install-deps chromium` for this release. Setup installs and verifies the matching headless shell. Keep Playwright's per-user cache separate from reports. For a custom cache export an absolute PLAYWRIGHT_BROWSERS_PATH before setup and launch. Docker includes the browser in /ms-playwright.

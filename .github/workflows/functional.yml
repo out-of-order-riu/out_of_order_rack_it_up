@@ -12,6 +12,35 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  packaged-smoke:
+    name: Installed package smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            dashboard/package-lock.json
+            demo-app/package-lock.json
+      - run: npm ci
+      - run: npm --prefix dashboard ci
+      - run: npm --prefix demo-app ci
+      - if: runner.os == 'Linux'
+        run: node node_modules/playwright/cli.js install --with-deps chromium --only-shell
+      - if: runner.os != 'Linux'
+        run: node node_modules/playwright/cli.js install chromium --only-shell
+      - name: Pack, install and check CLI, dashboard and MCP
+        run: npm run test:package
   local-fixtures:
     runs-on: ubuntu-latest
     timeout-minutes: 25

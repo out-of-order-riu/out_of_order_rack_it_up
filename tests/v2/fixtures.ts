@@ -74,3 +74,11 @@ export function fullRun(overrides: Partial<Record<'treatment' | 'sham' | 'confir
   }
   return list;
 }
+
+/** A fix-verification run, with the sham omitted because the first treatment passed. */
+export function fixedRun(violatedPair?: number) {
+  return fullRun({
+    treatment: () => attempt('treatment'),
+    confirm: i => attempt('confirm-treatment', { pairIndex: i, violated: i === violatedPair }),
+  }).filter(a => a.role !== 'sham');
+}

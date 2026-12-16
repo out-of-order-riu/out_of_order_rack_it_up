@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { adjudicateCase } from '../../src/v2/domain/adjudicate.js';
 import type { Case, Verdict } from '../../src/v2/domain/schemas.js';
-import { projectCaseReport, sanitizeText } from '../../src/v2/projections/report.js';
+import { projectCaseReport } from '../../src/v2/projections/report.js';
 import { attempt, DIGEST, fullRun, JOB, kase } from './fixtures.js';
 
 // Seeded sensitive values. None of them may appear in any projection.
@@ -65,9 +65,13 @@ describe('report projection', () => {
     expect(report.attempts.find(a => a.attemptId === t.attemptId)).toMatchObject({ valid: false, code: 'FIXTURE_DRIFT' });
   });
 
-  it('sanitizeText keeps loopback and ordinary text, redacts the rest', () => {
-    expect(sanitizeText('served from 127.0.0.1:9919 at http://localhost/x')).toBe('served from 127.0.0.1:9919 at http://localhost/x');
-    expect(sanitizeText('authorization: abc123 api_key=zzz')).toBe('authorization: <REDACTED> api_key=<REDACTED>');
-    expect(sanitizeText('x'.repeat(600))).toMatch(/…\[truncated\]$/);
+  it('keeps the report shape when private text has no recognizable secret pattern', () => {
+    const attempts = seededAttempts();
+    const snapshot = { ...seededCase, test: { ...seededCase.test, title: 'private search title phrase' } };
+    const verdict = adjudicateCase({ jobId: JOB, planDigest: DIGEST, case: snapshot, attempts, end: 'completed' });
+    const report = projectCaseReport(snapshot, verdict, attempts);
+    expect(report.testTitle).toBe(snapshot.id);
+    expect(report.operations.every(op => op.path === '')).toBe(true);
+    expect(JSON.stringify(report)).not.toContain(snapshot.test.title);
   });
 });

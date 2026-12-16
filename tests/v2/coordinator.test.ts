@@ -1,14 +1,16 @@
 // Stage 1 gate on the local buggy/fixed pair: the real coordinator, the real adapter, real Playwright and Chromium.
 // Needs `npm ci` in adapters/playwright and an installed Chromium; skipped (and reported as skipped) otherwise.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describePlan, recoverJobs, runCase, type CoordinatorDeps } from '../../src/v2/coordinator/coordinator.js';
+import { READ_LEASE_PREFIX, readProjectTool } from '../../src/v2/coordinator/readEndpoint.js';
 import { openEvidenceStore } from '../../src/v2/evidence/store.js';
 import { openLedger } from '../../src/v2/ledger/ledger.js';
 import { ManifestSchema, type Manifest } from '../../src/v2/domain/schemas.js';
 import { versions } from '../../src/v2/cli/test.js';
+import { projectScope } from '../../src/v2/project.js';
 
 const root = path.resolve('adapters/playwright');
 const installed = existsSync(path.join(root, 'node_modules', '@playwright', 'test'));
@@ -22,6 +24,7 @@ function grant(caseId: string, m: Manifest = manifest) {
   if (!c) throw new Error(caseId);
   const now = Date.now();
   return { schemaVersion: 1, grantId: `grant-${caseId}`, project: m.project, caseId, planDigest: describePlan(root, m, c, versions().adapter).planDigest,
+    projectScope: projectScope(realpathSync.native(root), m.project),
     origin: m.target.origin, grantedAt: new Date(now - 60_000).toISOString(), expiresAt: new Date(now + 3_600_000).toISOString() };
 }
 const run = (caseId: string, extra: Partial<Parameters<typeof runCase>[1]> = {}) =>
@@ -39,7 +42,25 @@ describe.skipIf(!installed)('coordinator on the local buggy/fixed pair', () => {
   });
 
   it('confirms the buggy case through the full protocol', async () => {
-    const r = await run('search-buggy');
+    const running = run('search-buggy');
+    const scope = projectScope(realpathSync.native(root), manifest.project);
+    const reader = openLedger(path.join(dir, 'ledger.sqlite'));
+    let r: Awaited<typeof running>;
+    try {
+      const attached = () => {
+        const job = reader.listJobs(manifest.project, { projectScope: scope, limit: 1 })[0];
+        return job && reader.liveLease(manifest.project, job.id)?.startsWith(READ_LEASE_PREFIX) ? job : undefined;
+      };
+      await expect.poll(attached, { timeout: 12_000 }).toBeDefined();
+      const live = attached();
+      expect(live).toBeDefined();
+      expect(await readProjectTool({
+        project: manifest.project, projectScope: scope, manifest, inspectProject: () => [], ledger: reader, store: deps.store,
+      }, 'coverage_get', { jobId: live?.id })).toMatchObject({ ok: true, data: { cases: [{ disposition: 'pending' }] } });
+    } finally {
+      reader.close();
+      r = await running;
+    }
     expect(r.verdict).toMatchObject({ disposition: 'confirmed', violatedAssertion: 'results-show-latest' });
     expect(r.verdict?.counts).toMatchObject({ native: { run: 1, valid: 1 }, control: { run: 3, valid: 3, violated: 0 }, treatment: { violated: 1 },
       sham: { run: 1, valid: 1, violated: 0 }, 'confirm-control': { run: 3, valid: 3, violated: 0 }, 'confirm-treatment': { run: 3, valid: 3, violated: 3 } });

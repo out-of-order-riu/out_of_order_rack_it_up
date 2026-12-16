@@ -3,21 +3,10 @@ import { adjudicateCase } from '../../src/v2/domain/adjudicate.js';
 import { canonicalJson, checkGrant, contractDigest, planDigest, type Grant } from '../../src/v2/domain/approval.js';
 import { compareRuns } from '../../src/v2/domain/history.js';
 import type { Attempt, Case, Verdict } from '../../src/v2/domain/schemas.js';
-import { attempt, DIGEST, fullRun, JOB, kase } from './fixtures.js';
+import { attempt, DIGEST, fixedRun, fullRun, JOB, kase } from './fixtures.js';
 
 const judge = (attempts: Attempt[], opts: { verifyFix?: boolean; c?: Case } = {}) =>
   adjudicateCase({ jobId: JOB, planDigest: DIGEST, case: opts.c ?? kase, attempts, end: 'completed', ...(opts.verifyFix ? { verifyFix: true } : {}) });
-
-/** A fixed build in fix-verification mode: the treatment and all confirmation treatments pass. */
-function fixedRun(violatedPair?: number) {
-  const list = [attempt('native'), attempt('control'), attempt('control'), attempt('control'), attempt('treatment')];
-  for (let i = 0; i < 3; i++) {
-    const c = attempt('confirm-control', { pairIndex: i });
-    const t = attempt('confirm-treatment', { pairIndex: i, violated: i === violatedPair });
-    list.push(...(i % 2 === 0 ? [c, t] : [t, c]));
-  }
-  return list;
-}
 
 describe('fix verification', () => {
   it('needs every confirmation treatment to pass, not just the first', () => {
