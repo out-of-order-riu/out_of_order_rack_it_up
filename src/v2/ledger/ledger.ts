@@ -65,9 +65,12 @@ export function openLedger(file: string, options: { now?: () => number; newId?: 
   const now = options.now ?? Date.now;
   const newId = options.newId ?? (() => 'job-' + crypto.randomUUID());
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  if (version > 1) throw new LedgerError(`ledger schema version ${version} is newer than this build supports`);
+  if (version > 1) {
+    db.close(); // refuse before changing anything, and release the file
+    throw new LedgerError(`ledger schema version ${version} is newer than this build supports`);
+  }
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
   db.exec('PRAGMA user_version = 1');
 

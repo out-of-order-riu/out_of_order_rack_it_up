@@ -16,12 +16,14 @@ Person B's code is written through Stage 3. **No gate is passed yet.** Each gate
 | 1 | Adjudicator, invalid-control tests, evidence store, sanitized projection | Done |
 | 1 | Cross-check with A's adapter | Done: A's real event logs are valid under B's rules ([conformance](../../harness/v2-ground-truth/README.md#adapter-conformance-cross-check-with-person-as-adapter)) |
 | 2 | SQLite ledger, `src/v2/ledger/ledger.ts` | Done |
-| 2 | Leases, interrupted-job recovery | Done (in the ledger) |
+| 2 | Leases, interrupted-job recovery | Done (in the ledger). Hard-kill mid-write verified: [ledger-crash.test.ts](../../tests/v2/ledger-crash.test.ts) |
 | 2 | Read-only MCP tool handlers, `src/v2/mcp/tools.ts` | Done; transport is A's |
 | 3 | Approval digest and grants, `src/v2/domain/approval.ts` | Done |
 | 3 | History diff, `src/v2/domain/history.ts` | Done; fix-verification mode added to the adjudicator |
 | 3 | Privacy tests on every projection | Done: report projection and all 8 MCP tools |
-| 4–5 | Sealed evaluation, grading audit, rollback policy | Not started. Needs a release candidate and outside maintainers |
+| 4 | Frozen metrics and grading rules, [evaluation.md](evaluation.md) and `src/v2/domain/grading.ts` | Done (grading version 1). No label set frozen yet |
+| 5 | Versioning, retention and rollback policy, [operations.md](operations.md) | Draft; needs team sign-off |
+| 4–5 | Sealed evaluation run, grading audit, rollback rehearsal | Blocked: needs a release candidate, outside maintainers and A's packaging |
 
 ## Review of A's adapter (`adapters/playwright`, `0.0.0-stage.0`)
 
@@ -50,7 +52,7 @@ Person B's code is written through Stage 3. **No gate is passed yet.** Each gate
 
 | Command | Result |
 |---|---|
-| `npx vitest run tests/v2` | 95/95 pass |
+| `npx vitest run tests/v2` | 105/105 pass |
 | `npx eslint src/v2 tests/v2`, `npm run typecheck`, `npm run build` | clean |
 | Full root suite (`npx vitest run`) | 325/325 pass. `tests/bindingsConfig.test.ts` failed in earlier runs today, also on a clean `main`, while Docker containers were running. Treat it as timing-sensitive. |
 | Mealie dialog harness | 3.31.0 reverse stale 3/3; 3.32.0 reverse correct 3/3; forward correct 3/3 on both |
@@ -63,10 +65,12 @@ Person B's code is written through Stage 3. **No gate is passed yet.** Each gate
 - History comparison relies on the per-job case snapshots. Jobs run before snapshots existed can't be compared.
 - First-attempt vs eventual success needs onboarding telemetry. That belongs to the Stage 4 evaluation, not here.
 - The sanitizer is a pattern list. The real protection is the allowlist: raw paths, query values, commands, revisions and test file paths are never copied out.
-- `node:sqlite` passes these tests on Node 24.15 on Windows. It hasn't yet been checked for packaging on macOS or Linux, or under crash-kill.
+- `node:sqlite` passes on Node 24.15 on Windows, including a hard kill mid-transaction. macOS and Linux packaging are not checked yet (with A).
+- An older build refuses a newer ledger before changing it, and closes the file (this fix was found by the new test).
 
 ## Next for B
 
 1. Second pair: the team picks one, or approves source builds of OpenMetadata `bef30f8^` and `bef30f8`. Write its label before running anything.
 2. When A's coordinator exists, run the Stage 1 gate end to end on both pairs.
-3. Stage 4: freeze metrics and grading. Outside maintainers own the held-out labels.
+3. Stage 4: outside maintainers write a label set (`LabelSetSchema`). Freeze its digest, then grade with `gradeRun`.
+4. Team sign-off on [operations.md](operations.md) §4; then a rollback rehearsal on each OS.
