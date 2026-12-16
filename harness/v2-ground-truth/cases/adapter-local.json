@@ -1,0 +1,14 @@
+{
+  "id": "adapter-local",
+  "test": { "file": "adapters/playwright/local.spec.ts", "title": "only declared requests participate" },
+  "family": "read-pair-reorder",
+  "operations": [
+    { "id": "b", "method": "GET", "path": "/search", "query": { "q": "b" } },
+    { "id": "a", "method": "GET", "path": "/search", "query": { "q": "a" } }
+  ],
+  "pair": { "earlier": "a", "later": "b" },
+  "assertions": ["contents"],
+  "fixture": { "reset": ["none"], "ready": ["none"], "cleanup": ["none"] },
+  "timing": { "attemptDeadlineMs": 120000, "pendingTimeoutMs": 5000, "releaseGapMs": 0 },
+  "budget": { "controls": 3, "confirmations": 3 }
+}

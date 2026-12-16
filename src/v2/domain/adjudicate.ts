@@ -36,8 +36,10 @@ export function assessAttempt(c: Case, a: Attempt, firstRevision: string | null)
   if (a.fixture.ready !== 'ok') return bad('FIXTURE_NOT_READY', `fixture ready: ${a.fixture.ready}`);
   const expected = c.fixture.revision ?? firstRevision;
   if (expected !== null && a.fixture.revision !== expected) return bad('FIXTURE_DRIFT', 'fixture revision differs from the case’s expected revision');
-  if (c.session && events.some(e => e.type === 'navigation' && strip(e.path) === strip(c.session?.loginPath ?? ''))) {
-    return bad('SESSION_EXPIRED', 'the page navigated to the declared login path');
+  // Only the experiment window counts: a test may log in on purpose before the first declared read.
+  const firstRead = events.find(e => e.type === 'request' && (e.op === c.pair.earlier || e.op === c.pair.later));
+  if (c.session && firstRead && events.some(e => e.type === 'navigation' && e.seq > firstRead.seq && strip(e.path) === strip(c.session?.loginPath ?? ''))) {
+    return bad('SESSION_EXPIRED', 'the page navigated to the declared login path during the experiment');
   }
   if (a.runner.timedOut || a.test.status === 'timedOut') return bad('ATTEMPT_TIMEOUT', 'the runner or the test hit its deadline');
   // Playwright exits 1 when a test fails; anything else, or no exit at all, is a crash.
@@ -133,6 +135,11 @@ export interface AdjudicationInput {
   /** Every attempt of this case, in execution order. */
   attempts: Attempt[];
   end: JobEnd;
+  /**
+   * Fix verification (protocol §6): the case had a confirmed finding, so a passing treatment is not
+   * enough. The confirmation pairs run anyway and every treatment must pass.
+   */
+  verifyFix?: boolean;
 }
 
 /** Protocol §4: walk the fixed sequence and stop at the first rule that decides the case. */
@@ -203,15 +210,18 @@ export function adjudicateCase(input: AdjudicationInput): Verdict {
   const t = ofRole('treatment')[0];
   if (!t) return missing('intervention-verified', 'the treatment');
   if (!t.r.valid) return invalid(t, 'intervention-verified');
-  if (t.r.outcome === 'passed') return finish({ disposition: 'no-violation-observed', stoppedAt: 'confirmed' });
+  if (t.r.outcome === 'passed' && !input.verifyFix) return finish({ disposition: 'no-violation-observed', stoppedAt: 'confirmed' });
   if (t.r.outcome === 'unnamed-failure') return finish({ disposition: 'suspected', stoppedAt: 'confirmed' });
-  const assertion = t.r.failedAssertion as string;
+  const assertion = t.r.failedAssertion;
 
   // 4. Sham: if the same delays in forward order also fail, delay alone breaks the test.
-  const s = ofRole('sham')[0];
-  if (!s) return missing('evaluated', 'the sham');
-  if (!s.r.valid) return invalid(s, 'evaluated');
-  if (s.r.outcome !== 'passed') return finish({ disposition: 'timing-sensitive', stoppedAt: 'confirmed', violatedAssertion: assertion });
+  // Fix verification with a passing treatment has no violation to attribute, so it skips the sham.
+  if (assertion !== undefined) {
+    const s = ofRole('sham')[0];
+    if (!s) return missing('evaluated', 'the sham');
+    if (!s.r.valid) return invalid(s, 'evaluated');
+    if (s.r.outcome !== 'passed') return finish({ disposition: 'timing-sensitive', stoppedAt: 'confirmed', violatedAssertion: assertion });
+  }
 
   // 5. Confirmation pairs, order alternating per pair, each attempt from a fresh reset.
   const pairs: { control: (typeof assessed)[number]; treatment: (typeof assessed)[number] }[] = [];
@@ -232,10 +242,15 @@ export function adjudicateCase(input: AdjudicationInput): Verdict {
   if (firstInvalid) return invalid(firstInvalid, 'evaluated');
   const badControl = pairs.find(p => (p.control.r as Extract<Assessment, { valid: true }>).outcome !== 'passed');
   if (badControl) return stop('CONTROL_FAILED', 'evaluated', { attemptId: badControl.control.a.attemptId, observation: 'a confirmation control did not pass' });
-  const allSame = pairs.every(p => {
-    const r = p.treatment.r as Extract<Assessment, { valid: true }>;
-    return r.outcome === 'violated' && r.failedAssertion === assertion;
-  });
+  const treatments = pairs.map(p => p.treatment.r as Extract<Assessment, { valid: true }>);
+  if (assertion === undefined) {
+    // Fix verification: every treatment must pass. Any violation means the defect is still there.
+    const again = treatments.find(r => r.outcome === 'violated');
+    if (again) return finish({ disposition: 'intermittent', stoppedAt: 'confirmed', violatedAssertion: again.failedAssertion });
+    if (treatments.some(r => r.outcome === 'unnamed-failure')) return finish({ disposition: 'suspected', stoppedAt: 'confirmed' });
+    return finish({ disposition: 'no-violation-observed', stoppedAt: 'confirmed' });
+  }
+  const allSame = treatments.every(r => r.outcome === 'violated' && r.failedAssertion === assertion);
   return finish(allSame ? { disposition: 'confirmed', violatedAssertion: assertion } : { disposition: 'intermittent', stoppedAt: 'confirmed', violatedAssertion: assertion });
 }
 

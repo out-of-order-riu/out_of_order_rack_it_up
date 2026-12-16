@@ -4,6 +4,7 @@
  *   <root>/jobs/<jobId>/attempts/<attemptId>/attempt.json   the attempt record
  *   <root>/jobs/<jobId>/attempts/<attemptId>/manifest.json  immutable manifest with the record's sha256
  *   <root>/jobs/<jobId>/verdicts/<caseId>.json              one verdict per case
+ *   <root>/jobs/<jobId>/cases/<caseId>.json                 the case definition the job ran (snapshot)
  *
  * Nothing is ever overwritten: directories and files are created exclusively and then made read-only.
  * Every read re-validates the schema and the content hash, so edited evidence is refused, not trusted.
@@ -12,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { AttemptSchema, OpaqueId, Sha256, Slug, Text, VerdictSchema, type Attempt, type Verdict } from '../domain/schemas.js';
+import { AttemptSchema, CaseSchema, OpaqueId, Sha256, Slug, Text, VerdictSchema, type Attempt, type Case, type Verdict } from '../domain/schemas.js';
 
 export const AttemptManifestSchema = z.strictObject({
   schemaVersion: z.literal(1),
@@ -120,6 +121,36 @@ export function openEvidenceStore(root: string) {
       const file = path.join(dir, `${Slug.parse(verdict.caseId)}.json`);
       await writeOnce(file, JSON.stringify(verdict, null, 2));
       return file;
+    },
+
+    /** Snapshot the case a job runs, before its first attempt, so later comparisons see what was actually tested. */
+    async writeCase(jobId: string, input: Case): Promise<string> {
+      const c = CaseSchema.parse(input);
+      const dir = path.join(jobDir(jobId), 'cases');
+      await mkdir(dir, { recursive: true });
+      const file = path.join(dir, `${c.id}.json`);
+      await writeOnce(file, JSON.stringify(c, null, 2));
+      return file;
+    },
+
+    /** The case snapshots of a job, sorted by case ID. */
+    async listCases(jobId: string): Promise<Case[]> {
+      let names: string[];
+      try {
+        names = await readdir(path.join(jobDir(jobId), 'cases'));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw error;
+      }
+      const out: Case[] = [];
+      for (const name of names.sort()) {
+        const id = name.replace(/\.json$/, '');
+        if (!Slug.safeParse(id).success || !name.endsWith('.json')) throw new EvidenceError(`unexpected entry in the evidence store: ${JSON.stringify(name)}`);
+        const c = CaseSchema.parse(JSON.parse(await readFile(path.join(jobDir(jobId), 'cases', name), 'utf8')));
+        if (c.id !== id) throw new EvidenceError(`case snapshot ${name} holds case ${c.id}`);
+        out.push(c);
+      }
+      return out;
     },
 
     async readVerdict(jobId: string, caseId: string): Promise<Verdict> {

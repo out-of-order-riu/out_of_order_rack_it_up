@@ -70,7 +70,7 @@ An attempt is **valid** only if every check below passes. The first check that f
 | Fixture reset succeeded. | `FIXTURE_RESET_FAILED` |
 | Fixture ready check succeeded. | `FIXTURE_NOT_READY` |
 | The fixture revision equals the revision observed on the case's first attempt (and the declared revision, when the manifest declares one). | `FIXTURE_DRIFT` |
-| No navigation reached the declared login path. | `SESSION_EXPIRED` |
+| No navigation reached the declared login path after the first declared read was issued. A test that logs in on purpose before the experiment is fine. | `SESSION_EXPIRED` |
 | The runner and the test finished within their deadlines. A runner timeout is never an application hang. | `ATTEMPT_TIMEOUT` |
 | The runner exited with 0 or 1 (Playwright's test-failed exit), with no signal, and the test ran. A skipped test gives `TEST_NOT_FOUND`. | `WORKER_CRASHED` / `TEST_NOT_FOUND` |
 | The event log parses, its sequence numbers start at 0 and increase by 1, and it has one start and one end event. | `EVENT_LOG_INVALID` |
@@ -97,6 +97,10 @@ A request that matches no declared operation is recorded and shown, but it does 
 | `no-violation-observed` | All attempts valid and all assertions passed, reported with counts | Counts as a negative only for this case and schedule |
 | `inapplicable` | The application cancelled the earlier read | No |
 | `inconclusive` | A prerequisite, validity check or operation failed; always carries a code | No; counts against reach and yield |
+
+**Fix verification.** When a case already has a confirmed finding, the job runs in fix-verification mode. A passing first treatment does not end the case. The sham is skipped, because no violation needs attributing, and the confirmation pairs run anyway.
+- Every treatment valid and passing gives `no-violation-observed`.
+- Any violation gives `intermittent`: the defect is still there.
 
 Fix verification uses the same plan version and at least the original number of treatments. "No longer reproduced" requires that many valid, comparable treatments. A finding whose assertion, test or coverage changed is **unevaluable**, never fixed. Unevaluable is a history-comparison result, defined in a later protocol version.
 

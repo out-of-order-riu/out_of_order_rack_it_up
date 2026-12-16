@@ -82,7 +82,7 @@ export const FAILURE_CODES = {
     condition: 'The fixture revision matches the case’s first attempt and any declared revision.',
     remedy: 'Something changed the app build or seed data mid-job. Pin the build and rerun the whole case.' },
   SESSION_EXPIRED: { scope: 'attempt', disposition: 'inconclusive',
-    condition: 'No navigation reaches the declared login path.',
+    condition: 'No navigation reaches the declared login path once the first declared read has been issued.',
     remedy: 'Refresh the local session for the synthetic user and rerun.' },
   ATTEMPT_TIMEOUT: { scope: 'attempt', disposition: 'inconclusive',
     condition: 'The runner finishes within timing.attemptDeadlineMs.',

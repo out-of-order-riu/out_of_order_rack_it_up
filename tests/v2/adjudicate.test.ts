@@ -59,7 +59,7 @@ describe('invalid controls abstain with the right code and are never confirmed',
     }],
     ['lost response', 'LOST_RESPONSE', e => e.filter(x => !(x.type === 'delivered' && x.ref === 'r1'))],
     ['changed fixture', 'FIXTURE_DRIFT', (_e, a) => { a.fixture.revision = 'v3.32.0'; }],
-    ['expired session', 'SESSION_EXPIRED', e => { e.splice(1, 0, { type: 'navigation', path: '/login/' }); }],
+    ['expired session', 'SESSION_EXPIRED', e => { e.splice(3, 0, { type: 'navigation', path: '/login/' }); }],
     ['no-op reverse', 'NOOP_TREATMENT', e => {
       const rel = (ref: string) => e.findIndex(x => x.type === 'released' && x.ref === ref);
       const del = (ref: string) => e.findIndex(x => x.type === 'delivered' && x.ref === ref);
@@ -141,6 +141,12 @@ describe('other stops', () => {
   it('a declared assertion that never ran is missing evidence, not a pass', () => {
     const control = attempt('control', { tweak: (_e, a) => { a.test.assertions = []; } });
     expect(judge([attempt('native'), control]).code).toBe('ASSERTION_NOT_REPORTED');
+  });
+
+  it('a deliberate login before the experiment is not an expired session', () => {
+    const control = attempt('control', { tweak: e => { e.splice(1, 0, { type: 'navigation', path: '/login' }); } });
+    const v = judge([attempt('native', { tweak: e => { e.splice(1, 0, { type: 'navigation', path: '/login' }); } }), control]);
+    expect(v.code).toBe('PROTOCOL_INCOMPLETE'); // got past both attempts; only the missing controls stop it
   });
 
   it('a runner timeout is ATTEMPT_TIMEOUT, never an app hang', () => {
