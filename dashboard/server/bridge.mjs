@@ -263,13 +263,15 @@ export function createBridge({ port = 5175, host = '127.0.0.1', frontend, cwd = 
   // Production has already verified Playwright's configured cache at startup.
   const childEnvironment = () => frontend ? withoutProviderKeys(process.env) : scannerEnvironment();
   const server = createServer(async (req, res) => {
+    let v2Request = false;
     try {
       const actualPort = server.address().port;
       const hostHeader = req.headers.host;
-      const allowedHosts = new Set([`${frontend ? '127.0.0.1' : host}:${actualPort}`, `localhost:${actualPort}`]);
+      const boundHost = host.includes(':') ? `[${host}]` : host;
+      const allowedHosts = new Set([`${frontend ? '127.0.0.1' : boundHost}:${actualPort}`, `localhost:${actualPort}`]);
       const allowedOrigins = new Set([`http://${hostHeader}`, ...(frontend ? [] : dashboardOrigins())]);
       if (!allowedHosts.has(hostHeader) || (req.headers.origin && !allowedOrigins.has(req.headers.origin))) return json(res, 403, { error: 'Invalid host or origin.' });
-      const url = new URL(req.url, `http://${host}:${actualPort}`);
+      const url = new URL(req.url, `http://${hostHeader}`);
       const path = url.pathname;
       if (frontend && req.method === 'GET' && !path.startsWith('/api/')) return await frontend(path, res);
       if (req.method === 'POST' && (path === '/api/ai/analyze' || path === '/api/adaption/coverage')) {
@@ -289,7 +291,13 @@ export function createBridge({ port = 5175, host = '127.0.0.1', frontend, cwd = 
       }
       const v2Tool = path.match(/^\/api\/v2\/tools\/([a-z_]{1,40})$/);
       if (v2Tool) {
+        v2Request = true;
         // Read-only V2 results (the MCP tool handlers). Nothing here starts, cancels or approves a run.
+        const loopbackHosts = ['127.0.0.1', 'localhost', '[::1]'].map(name => `${name}:${actualPort}`);
+        const peer = req.socket.remoteAddress;
+        if (!loopbackHosts.includes(hostHeader) || !['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(peer)) {
+          return json(res, 403, { error: 'Invalid host or origin.' });
+        }
         if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed.' });
         if (!allowedOrigins.has(req.headers.origin) || req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 403, { error: 'Allowed-origin JSON request required.' });
         if (!v2Manifest) return json(res, 404, { error: 'V2 results are off. Start the dashboard with OUTOFORDER_V2_MANIFEST set to your outoforder.v2.json.' });
@@ -298,11 +306,11 @@ export function createBridge({ port = 5175, host = '127.0.0.1', frontend, cwd = 
         for await (const chunk of req) { size += chunk.length; if (size > 4096) return json(res, 413, { error: 'Request is too large.' }); chunks.push(chunk); }
         let input;
         try { input = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { return json(res, 400, { error: 'Invalid JSON.' }); }
-        v2 ??= openV2(resolve(v2Manifest), engineRoot);
-        let results;
-        try { results = await v2; } catch (error) { v2 = undefined; return json(res, 503, { error: `V2 results are unavailable: ${error.message} (V2 needs Node 24 and a built dist/).` }); }
+        const results = await v2;
+        if (!results) return json(res, 503, { error: 'V2 results are unavailable. Check the configured manifest, local data directory, Node version and engine build, then restart.' });
         const result = await results.call(v2Tool[1], input);
-        return json(res, result.ok ? 200 : result.error.code === 'not-found' ? 404 : 400, result);
+        const status = result.ok ? 200 : { 'not-found': 404, unavailable: 503 }[result.error.code] ?? 400;
+        return json(res, status, result);
       }
       if (req.method === 'POST' && path === '/api/scans') {
         if (!allowedOrigins.has(req.headers.origin) || req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 403, { error: 'Allowed-origin JSON request required.' });
@@ -475,18 +483,27 @@ export function createBridge({ port = 5175, host = '127.0.0.1', frontend, cwd = 
         return res.end(bytes);
       }
       return json(res, 404, { error: 'Not found.' });
-    } catch (error) { return json(res, 500, { error: error.message || 'Bridge error.' }); }
+    } catch (error) {
+      if (v2Request) return json(res, 503, { error: 'V2 results are unavailable.' });
+      return json(res, 500, { error: error.message || 'Bridge error.' });
+    }
   });
-  return { server, jobs, listen: () => new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, host, () => {
-      server.off('error', reject);
-      resolve();
+  return { server, jobs, listen: async () => {
+    if (v2Manifest) {
+      v2 ??= openV2(resolve(v2Manifest), engineRoot).catch(() => undefined);
+      await v2;
+    }
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, host, () => {
+        server.off('error', reject);
+        resolve();
+      });
     });
-  }), close: () => new Promise(resolve => {
+  }, close: () => new Promise(resolve => {
     closing = true;
     if (activeChild) stopChild(activeChild);
-    void v2?.then(x => x.close(), () => undefined);
+    void v2?.then(x => x?.close(), () => undefined);
     server.closeAllConnections();
     server.close(resolve);
   }) };

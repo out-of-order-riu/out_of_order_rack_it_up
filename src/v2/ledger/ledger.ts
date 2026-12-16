@@ -17,6 +17,7 @@ import type { JobEnd } from '../domain/adjudicate.js';
 export interface JobRow {
   id: string;
   project: string;
+  projectScope: string | null;
   planDigest: string;
   requestKey: string;
   state: JobState;
@@ -33,11 +34,15 @@ export class LedgerError extends Error {
   override name = 'LedgerError';
 }
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS jobs (
+const jobsTable = (name: 'jobs' | 'jobs_v2') => `CREATE TABLE IF NOT EXISTS ${name} (
   id TEXT PRIMARY KEY, project TEXT NOT NULL, plan_digest TEXT NOT NULL, request_key TEXT NOT NULL,
   state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-  UNIQUE (project, plan_digest, request_key));
+  project_scope TEXT NOT NULL DEFAULT '',
+  UNIQUE (project, project_scope, plan_digest, request_key));`;
+
+const SCHEMA = `
+${jobsTable('jobs')}
+CREATE INDEX IF NOT EXISTS jobs_project_page ON jobs (project, project_scope, created_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS job_transitions (
   id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL REFERENCES jobs(id),
   at INTEGER NOT NULL, from_state TEXT NOT NULL, to_state TEXT NOT NULL, note TEXT);
@@ -58,22 +63,15 @@ CREATE TRIGGER IF NOT EXISTS verdicts_no_update BEFORE UPDATE ON verdicts BEGIN 
 
 const toJob = (r: Record<string, unknown>): JobRow => ({
   id: String(r.id), project: String(r.project), planDigest: String(r.plan_digest), requestKey: String(r.request_key),
+  projectScope: typeof r.project_scope === 'string' && r.project_scope !== '' ? r.project_scope : null,
   state: String(r.state) as JobState, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at),
 });
 
 export function openLedger(file: string, options: { now?: () => number; newId?: () => string } = {}) {
   const now = options.now ?? Date.now;
   const newId = options.newId ?? (() => 'job-' + crypto.randomUUID());
-  const db = new DatabaseSync(file);
-  const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  if (version > 1) {
-    db.close(); // refuse before changing anything, and release the file
-    throw new LedgerError(`ledger schema version ${version} is newer than this build supports`);
-  }
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
-  db.exec(SCHEMA);
-  db.exec('PRAGMA user_version = 1');
-
+  // The v1 migration rebuilds the parent table while retaining its child rows.
+  const db = new DatabaseSync(file, { enableForeignKeyConstraints: false });
   function tx<T>(fn: () => T): T {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -84,6 +82,29 @@ export function openLedger(file: string, options: { now?: () => number; newId?: 
       db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  try {
+    db.exec('PRAGMA busy_timeout = 5000;');
+    tx(() => {
+      const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+      if (version > 2) throw new LedgerError(`ledger schema version ${version} is newer than this build supports`);
+      if (version === 2) return;
+      if (version === 1) {
+        db.exec(`${jobsTable('jobs_v2')}
+          INSERT INTO jobs_v2 (id, project, plan_digest, request_key, state, created_at, updated_at)
+            SELECT id, project, plan_digest, request_key, state, created_at, updated_at FROM jobs;
+          DROP TABLE jobs;
+          ALTER TABLE jobs_v2 RENAME TO jobs;`);
+      }
+      db.exec(SCHEMA);
+      if (db.prepare('PRAGMA foreign_key_check').get()) throw new LedgerError('ledger has inconsistent references');
+      db.exec('PRAGMA user_version = 2');
+    });
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  } catch (error) {
+    db.close();
+    throw error;
   }
 
   function getJob(id: string): JobRow | undefined {
@@ -107,17 +128,18 @@ export function openLedger(file: string, options: { now?: () => number; newId?: 
 
   const ledger = {
     /** Accept a job. The same (project, plan, request key) returns the existing job instead of a second one. */
-    createJob(input: { project: string; planDigest: string; requestKey: string }): { job: JobRow; created: boolean } {
+    createJob(input: { project: string; projectScope?: string; planDigest: string; requestKey: string }): { job: JobRow; created: boolean } {
       const project = Slug.parse(input.project);
+      const scope = input.projectScope === undefined ? '' : Sha256.parse(input.projectScope);
       const planDigest = Sha256.parse(input.planDigest);
       const requestKey = Text(128).parse(input.requestKey);
       return tx(() => {
-        const existing = db.prepare('SELECT * FROM jobs WHERE project = ? AND plan_digest = ? AND request_key = ?').get(project, planDigest, requestKey);
+        const existing = db.prepare('SELECT * FROM jobs WHERE project = ? AND project_scope = ? AND plan_digest = ? AND request_key = ?').get(project, scope, planDigest, requestKey);
         if (existing) return { job: toJob(existing), created: false };
         const id = OpaqueId.parse(newId());
         const at = now();
-        db.prepare('INSERT INTO jobs (id, project, plan_digest, request_key, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(id, project, planDigest, requestKey, 'queued', at, at);
+        db.prepare('INSERT INTO jobs (id, project, project_scope, plan_digest, request_key, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(id, project, scope, planDigest, requestKey, 'queued', at, at);
         return { job: getJob(id) as JobRow, created: true };
       });
     },
@@ -134,12 +156,15 @@ export function openLedger(file: string, options: { now?: () => number; newId?: 
     },
 
     /** Newest first; `before` is the createdAt/id cursor of the last row of the previous page. */
-    listJobs(project: string, page: { limit?: number; before?: { createdAt: number; id: string } } = {}): JobRow[] {
+    listJobs(project: string, page: { projectScope?: string; limit?: number; before?: { createdAt: number; id: string } } = {}): JobRow[] {
       const limit = Math.min(Math.max(page.limit ?? 20, 1), 100);
-      const rows = page.before
-        ? db.prepare('SELECT * FROM jobs WHERE project = ? AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?')
-          .all(Slug.parse(project), page.before.createdAt, page.before.createdAt, OpaqueId.parse(page.before.id), limit)
-        : db.prepare('SELECT * FROM jobs WHERE project = ? ORDER BY created_at DESC, id DESC LIMIT ?').all(Slug.parse(project), limit);
+      const scopeFilter = page.projectScope === undefined ? '' : ' AND project_scope = ?';
+      const cursorFilter = page.before ? ' AND (created_at < ? OR (created_at = ? AND id < ?))' : '';
+      const params = [Slug.parse(project)];
+      if (page.projectScope !== undefined) params.push(Sha256.parse(page.projectScope));
+      const cursor = page.before ? [page.before.createdAt, page.before.createdAt, OpaqueId.parse(page.before.id)] : [];
+      const rows = db.prepare(`SELECT * FROM jobs WHERE project = ?${scopeFilter}${cursorFilter} ORDER BY created_at DESC, id DESC LIMIT ?`)
+        .all(...params, ...cursor, limit);
       return rows.map(toJob);
     },
 
@@ -213,6 +238,19 @@ export function openLedger(file: string, options: { now?: () => number; newId?: 
     leaseState(fixture: string): 'free' | 'held' | 'quarantined' {
       const row = db.prepare('SELECT state FROM leases WHERE fixture = ?').get(Slug.parse(fixture));
       return row ? (String(row.state) as 'held' | 'quarantined') : 'free';
+    },
+
+    liveLease(fixture: string, jobId: string): string | undefined {
+      const row = db.prepare("SELECT holder FROM leases WHERE fixture = ? AND job_id = ? AND state = 'held' AND expires_at > ?")
+        .get(Slug.parse(fixture), OpaqueId.parse(jobId), now());
+      return typeof row?.holder === 'string' ? row.holder : undefined;
+    },
+
+    /** Publish the ready read endpoint only while this coordinator still owns the lease. */
+    renameLiveLease(fixture: string, holder: string, nextHolder: string): boolean {
+      const r = db.prepare("UPDATE leases SET holder = ? WHERE fixture = ? AND holder = ? AND state = 'held' AND expires_at > ?")
+        .run(Text(128).parse(nextHolder), Slug.parse(fixture), holder, now());
+      return Number(r.changes) === 1;
     },
 
     /**

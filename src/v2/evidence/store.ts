@@ -10,7 +10,8 @@
  * Every read re-validates the schema and the content hash, so edited evidence is refused, not trusted.
  */
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, realpath, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { AttemptSchema, CaseSchema, OpaqueId, Sha256, Slug, Text, VerdictSchema, type Attempt, type Case, type Verdict } from '../domain/schemas.js';
@@ -54,13 +55,38 @@ export function openEvidenceStore(root: string) {
   const jobDir = (jobId: string) => path.join(root, 'jobs', OpaqueId.parse(jobId));
   const attemptDir = (jobId: string, attemptId: string) => path.join(jobDir(jobId), 'attempts', OpaqueId.parse(attemptId));
 
+  async function readRecord(file: string, limit: number) {
+    const canonicalRoot = await realpath(root);
+    const canonicalFile = await realpath(file);
+    if (path.relative(path.join(canonicalRoot, path.relative(root, file)), canonicalFile) !== '') {
+      throw new EvidenceError('evidence location does not match its index');
+    }
+    const flags = process.platform === 'win32' ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+    const handle = await open(canonicalFile, flags);
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > limit) throw new EvidenceError('invalid evidence file size or type');
+      const buffer = Buffer.allocUnsafe(stat.size + 1);
+      let length = 0;
+      while (length < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
+        if (!bytesRead) break;
+        length += bytesRead;
+      }
+      if (length !== stat.size) throw new EvidenceError('evidence changed during read');
+      return buffer.toString('utf8', 0, length);
+    } finally { await handle.close(); }
+  }
+
   async function readAttempt(jobId: string, attemptId: string): Promise<{ attempt: Attempt; manifest: AttemptManifest }> {
     const dir = attemptDir(jobId, attemptId);
-    const manifest = AttemptManifestSchema.parse(JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8')));
-    const text = await readFile(path.join(dir, 'attempt.json'), 'utf8');
+    const manifest = AttemptManifestSchema.parse(JSON.parse(await readRecord(path.join(dir, 'manifest.json'), 16 * 1024)));
+    // Leave room for 20,000 events with maximum-length UTF-8 paths and JSON formatting.
+    const text = await readRecord(path.join(dir, 'attempt.json'), 48 * 1024 * 1024);
     if (sha256(text) !== manifest.files['attempt.json']) throw new EvidenceError(`attempt ${attemptId}: record does not match its manifest hash`);
     const attempt = AttemptSchema.parse(JSON.parse(text));
-    if (attempt.attemptId !== manifest.attemptId || attempt.jobId !== manifest.jobId || manifest.attemptId !== attemptId || manifest.jobId !== jobId) {
+    if (attempt.attemptId !== manifest.attemptId || attempt.jobId !== manifest.jobId || manifest.attemptId !== attemptId || manifest.jobId !== jobId ||
+        attempt.caseId !== manifest.caseId || attempt.planDigest !== manifest.planDigest) {
       throw new EvidenceError(`attempt ${attemptId}: record, manifest and location disagree`);
     }
     return { attempt, manifest };
@@ -143,10 +169,11 @@ export function openEvidenceStore(root: string) {
         throw error;
       }
       const out: Case[] = [];
+      if (names.length > 100) throw new EvidenceError('too many case snapshots');
       for (const name of names.sort()) {
         const id = name.replace(/\.json$/, '');
         if (!Slug.safeParse(id).success || !name.endsWith('.json')) throw new EvidenceError(`unexpected entry in the evidence store: ${JSON.stringify(name)}`);
-        const c = CaseSchema.parse(JSON.parse(await readFile(path.join(jobDir(jobId), 'cases', name), 'utf8')));
+        const c = CaseSchema.parse(JSON.parse(await readRecord(path.join(jobDir(jobId), 'cases', name), 1024 * 1024)));
         if (c.id !== id) throw new EvidenceError(`case snapshot ${name} holds case ${c.id}`);
         out.push(c);
       }
@@ -154,7 +181,10 @@ export function openEvidenceStore(root: string) {
     },
 
     async readVerdict(jobId: string, caseId: string): Promise<Verdict> {
-      return VerdictSchema.parse(JSON.parse(await readFile(path.join(jobDir(jobId), 'verdicts', `${Slug.parse(caseId)}.json`), 'utf8')));
+      const file = path.join(jobDir(jobId), 'verdicts', `${Slug.parse(caseId)}.json`);
+      const verdict = VerdictSchema.parse(JSON.parse(await readRecord(file, 64 * 1024)));
+      if (verdict.jobId !== jobId || verdict.caseId !== caseId) throw new EvidenceError('verdict location does not match its record');
+      return verdict;
     },
   };
 }

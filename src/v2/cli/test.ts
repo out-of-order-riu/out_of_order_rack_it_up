@@ -3,7 +3,7 @@
  * Approval is interactive on purpose: an agent driving a non-interactive shell cannot grant itself access.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -11,13 +11,16 @@ import type { Command } from 'commander';
 import { supportCode } from '../domain/adjudicate.js';
 import { checkGrant, GrantSchema, isLoopbackOrigin, type Grant } from '../domain/approval.js';
 import { FAILURE_CODES, type FailureCode } from '../domain/failureCodes.js';
-import { ManifestSchema, OpaqueId, Slug, TERMINAL_JOB_STATES, type Case, type Manifest } from '../domain/schemas.js';
+import { ManifestSchema, OpaqueId, TERMINAL_JOB_STATES, type Case, type Manifest } from '../domain/schemas.js';
 import { describePlan, recoverJobs, runCase, type CoordinatorDeps } from '../coordinator/coordinator.js';
+import { readProjectTool } from '../coordinator/readEndpoint.js';
 import { checkSelection, cleanEnv } from '../coordinator/playwright.js';
 import { runProcess } from '../coordinator/process.js';
 import { openEvidenceStore } from '../evidence/store.js';
 import { openLedger } from '../ledger/ledger.js';
-import { serveStdio } from '../mcp/server.js';
+import { bindProject } from '../mcp/project.js';
+import type { Result, ToolName } from '../mcp/tools.js';
+import { grantFile, projectScope, readProjectGrant, realFile } from '../project.js';
 
 const readJson = (url: URL) => JSON.parse(readFileSync(url, 'utf8')) as Record<string, unknown>;
 
@@ -34,24 +37,25 @@ export function dataDir() {
 
 function loadManifest(file: string): { root: string; manifest: Manifest } {
   const abs = path.resolve(file);
-  const parsed = ManifestSchema.safeParse(JSON.parse(readFileSync(abs, 'utf8')));
+  const root = realpathSync.native(path.dirname(abs));
+  const parsed = ManifestSchema.safeParse(JSON.parse(readFileSync(realFile(root, path.join(root, path.basename(abs))), 'utf8')));
   if (!parsed.success) {
     const issues = parsed.error.issues.slice(0, 20).map(i => `  ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
     throw new Error(`MANIFEST_INVALID: ${abs}\n${issues}`);
   }
-  return { root: path.dirname(abs), manifest: parsed.data };
+  return { root, manifest: parsed.data };
 }
 
 function open() {
   const home = dataDir();
   mkdirSync(home, { recursive: true });
-  return { home, ledger: openLedger(path.join(home, 'ledger.sqlite')), store: openEvidenceStore(path.join(home, 'evidence')) };
+  const store = openEvidenceStore(path.join(home, 'evidence'));
+  return { home, ledger: openLedger(path.join(home, 'ledger.sqlite')), store };
 }
 
-const grantFile = (home: string, project: string, caseId: string) => path.join(home, 'grants', Slug.parse(project), `${Slug.parse(caseId)}.json`);
-function readGrant(home: string, project: string, caseId: string): unknown {
-  const file = grantFile(home, project, caseId);
-  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+function approval(home: string, root: string, project: string, caseId: string, plan: ReturnType<typeof describePlan>) {
+  const scope = projectScope(root, project);
+  return checkGrant(readProjectGrant(home, project, scope, caseId), { project, projectScope: scope, caseId, planDigest: plan.planDigest, origin: plan.origin, now: new Date() });
 }
 
 function pickCases(manifest: Manifest, caseId: string | undefined): Case[] {
@@ -67,6 +71,50 @@ export function registerTestCommands(program: Command) {
   const test = program.command('test').description('V2: run a developer-authored Playwright test as a controlled reordering experiment');
   const withManifest = (cmd: Command) => cmd.option('--manifest <file>', 'the V2 manifest', 'outoforder.v2.json');
   const fail = (error: unknown) => program.error(error instanceof Error ? error.message : String(error));
+
+  const runs = program.command('runs').description('Read project-scoped V2 results as JSON');
+  async function readRun(manifest: string, name: ToolName, input: unknown) {
+    let result: Result;
+    try {
+      const bound = bindProject(manifest, dataDir(), versions());
+      const { ledger, store } = open();
+      try { result = await readProjectTool({ ...bound, ledger, store }, name, input); }
+      finally { ledger.close(); }
+    } catch {
+      result = { ok: false, error: { code: 'unavailable', message: 'V2 results are unavailable. Check the manifest and local data directory.' } };
+    }
+    console.log(JSON.stringify(result));
+    if (!result.ok) process.exitCode = 1;
+  }
+
+  withManifest(runs.command('list').description('List recent jobs')
+    .option('--limit <count>', 'page size from 1 to 50')
+    .option('--cursor <json>', 'nextCursor from the previous page'))
+    .action((o: { manifest: string; limit?: string; cursor?: string }) => {
+      let cursor: unknown;
+      if (o.cursor !== undefined) {
+        try { cursor = JSON.parse(o.cursor) as unknown; }
+        catch { cursor = null; }
+      }
+      return readRun(o.manifest, 'run_list', { limit: o.limit === undefined ? undefined : Number(o.limit), cursor });
+    });
+  withManifest(runs.command('show').description('Show job coverage, a case report, findings, or an attempt summary')
+    .argument('<jobId>')
+    .option('--case <caseId>', 'show a case report')
+    .option('--findings', 'list findings')
+    .option('--attempt <attemptId>', 'show an attempt summary'))
+    .action((jobId: string, o: { manifest: string; case?: string; findings?: boolean; attempt?: string }) => {
+      if ([o.case, o.findings, o.attempt].filter(value => value !== undefined).length > 1) {
+        console.log(JSON.stringify({ ok: false, error: { code: 'invalid-input', message: 'choose one run view' } }));
+        process.exitCode = 1;
+        return;
+      }
+      if (o.case !== undefined) return readRun(o.manifest, 'finding_get', { jobId, caseId: o.case });
+      if (o.attempt !== undefined) return readRun(o.manifest, 'evidence_get', { jobId, attemptId: o.attempt });
+      return readRun(o.manifest, o.findings ? 'findings_list' : 'coverage_get', { jobId });
+    });
+  withManifest(runs.command('compare').description('Compare the stored results of two jobs').argument('<before>').argument('<after>'))
+    .action((before: string, after: string, o: { manifest: string }) => readRun(o.manifest, 'runs_compare', { before, after }));
 
   withManifest(test.command('validate').description('check the manifest; runs nothing')).action((o: { manifest: string }) => {
     try {
@@ -105,7 +153,7 @@ export function registerTestCommands(program: Command) {
         check(chromium.stdout === 'ok', `${c.id}: Chromium`, chromium.stdout === 'ok' ? '' : 'UNSUPPORTED_RUNNER (run `npx playwright install chromium`)');
         const sel = await checkSelection(r, c, path.join(scratch, `${c.id}.json`), c.timing.attemptDeadlineMs);
         check(sel.ok, `${c.id}: test selection`, sel.ok ? '' : `${sel.code} ${sel.observation}`);
-        const grant = checkGrant(readGrant(home, manifest.project, c.id), { project: manifest.project, caseId: c.id, planDigest: plan.planDigest, origin: plan.origin, now: new Date() });
+        const grant = approval(home, root, manifest.project, c.id, plan);
         console.log(`  approval: ${grant.ok ? 'valid' : grant.reason === 'invalid' ? 'none (run `outoforder test approve`)' : grant.reason}`);
       }
       rmSync(scratch, { recursive: true, force: true });
@@ -120,7 +168,7 @@ export function registerTestCommands(program: Command) {
         const home = dataDir();
         for (const c of pickCases(manifest, o.case)) {
           const plan = describePlan(root, manifest, c, versions().adapter);
-          const grant = checkGrant(readGrant(home, manifest.project, c.id), { project: manifest.project, caseId: c.id, planDigest: plan.planDigest, origin: plan.origin, now: new Date() });
+          const grant = approval(home, root, manifest.project, c.id, plan);
           console.log(`${c.id}\n  test      ${c.test.file} › ${c.test.title}\n  target    ${plan.origin}\n  pair      ${c.pair.earlier} then ${c.pair.later}; assertions ${c.assertions.join(', ')}`);
           console.log(`  attempts  at most ${plan.maxAttempts}: native, ${c.budget.controls} controls, treatment, sham, ${c.budget.confirmations} confirmation pairs`);
           console.log(`  plan      ${plan.planDigest}\n  approval  ${grant.ok ? 'valid' : grant.reason === 'invalid' ? 'none' : grant.reason}`);
@@ -145,11 +193,13 @@ export function registerTestCommands(program: Command) {
         rl.close();
         if (answer.trim() !== c.id) throw new Error('not approved');
         const now = new Date();
+        const scope = projectScope(root, manifest.project);
         const grant: Grant = GrantSchema.parse({
           schemaVersion: 1, grantId: `grant-${randomUUID()}`, project: manifest.project, caseId: c.id, planDigest: plan.planDigest,
+          projectScope: scope,
           origin: plan.origin, grantedAt: now.toISOString(), expiresAt: new Date(now.getTime() + days * 86_400_000).toISOString(),
         });
-        const file = grantFile(dataDir(), manifest.project, c.id);
+        const file = grantFile(dataDir(), manifest.project, scope, c.id);
         mkdirSync(path.dirname(file), { recursive: true });
         writeFileSync(file, JSON.stringify(grant, null, 2), { mode: 0o600 });
         console.log(`Approved until ${grant.expiresAt}`);
@@ -166,13 +216,14 @@ export function registerTestCommands(program: Command) {
       process.on('SIGINT', onSigint);
       try {
         const { root, manifest } = loadManifest(o.manifest);
+        const scope = projectScope(root, manifest.project);
         for (const v of await recoverJobs({ ledger, store })) console.log(`recovered ${v.jobId}/${v.caseId}: ${v.disposition} ${v.code ?? ''}`);
         const deps: CoordinatorDeps = { ledger, store, workDir: path.join(home, 'work'), versions: versions(), log: line => { console.log(`  ${line}`); } };
         for (const c of pickCases(manifest, o.case)) {
           if (abort.signal.aborted) break;
           console.log(`${manifest.project}/${c.id}`);
           const requestKey = o.requestKey ? `${o.requestKey}:${c.id}` : randomUUID();
-          const r = await runCase(deps, { root, manifest, caseId: c.id, requestKey, grant: readGrant(home, manifest.project, c.id), verifyFix: o.verifyFix, signal: abort.signal });
+          const r = await runCase(deps, { root, manifest, caseId: c.id, requestKey, grant: readProjectGrant(home, manifest.project, scope, c.id), verifyFix: o.verifyFix, signal: abort.signal });
           const v = r.verdict;
           console.log(`  job ${r.job.id} ${r.job.state}${r.created ? '' : ' (existing job for this request key)'}`);
           if (v) console.log(`  ${v.disposition}${v.code ? ` ${v.code}` : ''}${v.violatedAssertion ? ` · ${v.violatedAssertion}` : ''}${v.code ? `\n  → ${remedy(v.code)}` : ''}`);
@@ -188,8 +239,8 @@ export function registerTestCommands(program: Command) {
       const { ledger } = open();
       try {
         if (!jobId) {
-          const { manifest } = loadManifest(o.manifest);
-          for (const j of ledger.listJobs(manifest.project, { limit: 20 })) console.log(`${j.id}  ${new Date(j.createdAt).toISOString()}  ${j.state}`);
+          const { root, manifest } = loadManifest(o.manifest);
+          for (const j of ledger.listJobs(manifest.project, { projectScope: projectScope(root, manifest.project), limit: 20 })) console.log(`${j.id}  ${new Date(j.createdAt).toISOString()}  ${j.state}`);
           return;
         }
         const job = ledger.getJob(OpaqueId.parse(jobId));
@@ -227,12 +278,13 @@ export function registerTestCommands(program: Command) {
     });
 
   withManifest(test.command('mcp').description('serve read-only results to an MCP client over stdio')).action(async (o: { manifest: string }) => {
-    const { ledger, store } = open();
     try {
-      const abs = path.resolve(o.manifest);
-      const manifest: unknown = JSON.parse(readFileSync(abs, 'utf8'));
-      const project = Slug.parse((manifest as { project?: unknown }).project);
-      await serveStdio({ project, manifest, ledger, store }, versions().outoforder);
-    } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; } finally { ledger.close(); }
+      const { serveStdio } = await import('../mcp/server.js');
+      const v = versions();
+      const bound = bindProject(o.manifest, dataDir(), v);
+      const { ledger, store } = open();
+      try { await serveStdio({ ...bound, ledger, store }, v.outoforder); }
+      finally { ledger.close(); }
+    } catch { console.error('MCP results are unavailable. Check the V2 manifest and local data directory.'); process.exitCode = 1; }
   });
 }

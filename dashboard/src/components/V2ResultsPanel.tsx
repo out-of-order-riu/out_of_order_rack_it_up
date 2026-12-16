@@ -18,6 +18,7 @@ type ToolResult<T> =
   | { ok: false; error: { code: string; message: string } };
 type Job = { jobId: string; state: string; createdAt: string };
 type Coverage = {
+  evidence?: 'unavailable';
   jobId: string;
   state: string;
   funnel: { stages: Record<string, number>; stops: Record<string, number> };
@@ -29,7 +30,6 @@ type Findings = {
 };
 type CaseReport = {
   caseId: string;
-  testTitle: string;
   disposition: string;
   scored: boolean;
   violatedAssertion: string | null;
@@ -90,6 +90,8 @@ export function V2ResultsPanel() {
 
   async function openJob(id: string) {
     setJobId(id);
+    setCoverage(undefined);
+    setFindings(undefined);
     setReport(undefined);
     setError('');
     setLoadingJob(true);
@@ -109,6 +111,7 @@ export function V2ResultsPanel() {
 
   async function openCase(caseId: string) {
     if (!jobId) return;
+    setReport(undefined);
     setLoadingCase(true);
     setError('');
     try {
@@ -159,6 +162,7 @@ export function V2ResultsPanel() {
               <li key={j.jobId}>
                 <button
                   type="button"
+                  disabled={loadingJob || loadingCase}
                   aria-pressed={j.jobId === jobId}
                   onClick={() => void openJob(j.jobId)}
                 >
@@ -177,7 +181,10 @@ export function V2ResultsPanel() {
         </p>
       )}
 
-      {coverage && findings && denominator && (
+      {coverage?.evidence === 'unavailable' && (
+        <p role="status" className="empty">Stored case evidence is unavailable. Select the run again to refresh.</p>
+      )}
+      {coverage && !coverage.evidence && findings && denominator && (
         <>
           <section className="panel" aria-label="Funnel">
             <h2>
@@ -222,6 +229,7 @@ export function V2ResultsPanel() {
                   <li key={item.caseId} className="v2-case-item">
                     <button
                       type="button"
+                      disabled={loadingCase || item.disposition === 'pending' || item.disposition === 'unavailable'}
                       aria-pressed={report?.caseId === item.caseId}
                       onClick={() => void openCase(item.caseId)}
                     >
@@ -232,7 +240,11 @@ export function V2ResultsPanel() {
                         {item.stoppedAt && <span className="type">stopped at {item.stoppedAt}</span>}
                         {item.code && <code>{item.code}</code>}
                       </div>
-                      <p className="muted">{info.summary}</p>
+                      <p className="muted">{item.disposition === 'pending'
+                        ? 'Waiting for a verdict. Select the run again to refresh.'
+                        : item.disposition === 'unavailable'
+                          ? 'Evidence missing or unreadable. No result can be inferred.'
+                          : info.summary}</p>
                     </button>
                   </li>
                 );
@@ -243,12 +255,12 @@ export function V2ResultsPanel() {
           <section className="panel" aria-label="Confirmed findings">
             <h2>Confirmed findings</h2>
             {findings.confirmed.length === 0 ? (
-              <p className="empty">No confirmed findings in this run.</p>
+              <p className="empty">No confirmations in the available evidence. Pending and missing cases remain unresolved.</p>
             ) : (
               <ul className="v2-list">
                 {findings.confirmed.map(f => (
                   <li key={f.caseId}>
-                    <button type="button" onClick={() => void openCase(f.caseId)}>
+                    <button type="button" disabled={loadingCase} onClick={() => void openCase(f.caseId)}>
                       {f.caseId} · breaks {f.violatedAssertion ?? 'recorded assertion'}
                     </button>
                   </li>
@@ -269,7 +281,7 @@ export function V2ResultsPanel() {
               <ul className="v2-list">
                 {findings.unscored.map(f => (
                   <li key={f.caseId}>
-                    <button type="button" onClick={() => void openCase(f.caseId)}>
+                    <button type="button" disabled={loadingCase} onClick={() => void openCase(f.caseId)}>
                       {f.caseId} · {f.disposition}
                       {f.code ? ` · ${f.code}` : ''}
                     </button>
@@ -295,7 +307,6 @@ export function V2ResultsPanel() {
             <span className="type">{report.scored ? 'scored' : 'not scored'}</span>
           </div>
           <h2>{report.caseId}</h2>
-          <p>{report.testTitle}</p>
           <p className="muted">{reportDisp.summary}</p>
           {report.violatedAssertion && (
             <p>

@@ -183,7 +183,7 @@ pre { margin: .4rem 0 0; white-space: pre-wrap; background: #101214; border: 1px
 @media (max-width: 760px) {
   .sidebar { flex-wrap: wrap; gap: 0 1.5rem; padding-top: .8rem; }
   .brand { width: 100%; }
-  nav { min-height: 44px; gap: 1.3rem; }
+  nav { min-height: 44px; flex-wrap: wrap; gap: 0 1.3rem; }
   .sidebar-status { align-self: center; }
   .home-heading { padding-top: 1.8rem; }
   .import { grid-template-columns: auto minmax(0, 1fr); }
