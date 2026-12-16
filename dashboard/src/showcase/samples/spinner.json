@@ -1,0 +1,38 @@
+{
+  "report": {
+    "findings": [
+      {
+        "id": "finding-002-unhandled-failure",
+        "type": "unhandled-failure",
+        "summary": "Injecting timeout failure during \"Failure injection on #search\" left the UI stuck (visible-loading-indicator)",
+        "verdict": "CONFIRMED",
+        "violatedInvariants": [
+          "ui-recovery-on-http-failure"
+        ],
+        "reproductions": {
+          "passed": 3,
+          "total": 3
+        },
+        "evidence": {
+          "diff": [
+            {
+              "field": "visibleText",
+              "baseline": "Paper & Grain Checkout Orders Shop desk essentials Search products Results for “react” React Notebook $12",
+              "perturbed": "Paper & Grain Checkout Orders Shop desk essentials Search products All products Redwood Desk Tray $19 Reed Pen Cup $14 React Notebook $12"
+            }
+          ]
+        },
+        "screenshots": {
+          "baseline": "runs/demo/screenshots/spinner-baseline.png",
+          "failing": "runs/demo/screenshots/spinner-failing.png"
+        }
+      }
+    ]
+  },
+  "scope": {
+    "method": "localhost",
+    "verifiedAt": "2026-12-13T12:08:10.745Z",
+    "target": "http://127.0.0.1:5173/shop",
+    "origin": "http://127.0.0.1:5173"
+  }
+}

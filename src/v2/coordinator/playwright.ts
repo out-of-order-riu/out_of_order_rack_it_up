@@ -6,9 +6,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Attempt, Case } from '../domain/schemas.js';
+import { CONFIG_NAMES, within } from '../project.js';
 import { runProcess } from './process.js';
-
-const CONFIG_NAMES = ['playwright.config.ts', 'playwright.config.mts', 'playwright.config.js', 'playwright.config.mjs', 'playwright.config.cjs'];
 
 export interface RunnerLocation {
   /** Directory Playwright runs in: the config's directory, else the nearest package.json. */
@@ -21,11 +20,6 @@ export interface RunnerLocation {
 }
 
 export type Located = { ok: true; runner: RunnerLocation } | { ok: false; code: 'TEST_NOT_FOUND' | 'UNSUPPORTED_RUNNER'; observation: string };
-
-function within(root: string, file: string) {
-  const rel = path.relative(root, file);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
 
 export function locateRunner(root: string, c: Case): Located {
   const testFile = path.resolve(root, c.test.file);
@@ -68,9 +62,9 @@ function specsOf(suites: JsonSuite[] | undefined): JsonSpec[] {
 export type Selection = { ok: true } | { ok: false; code: 'TEST_NOT_FOUND' | 'TEST_SELECTION_AMBIGUOUS' | 'UNSUPPORTED_RUNNER'; observation: string };
 
 /** Ask Playwright which tests the selection matches. Exactly one test with exactly the declared title is required. */
-export async function checkSelection(runner: RunnerLocation, c: Case, reportFile: string, timeoutMs: number): Promise<Selection> {
+export async function checkSelection(runner: RunnerLocation, c: Case, reportFile: string, timeoutMs: number, signal?: AbortSignal): Promise<Selection> {
   const run = await runProcess([process.execPath, runner.cli, 'test', ...selectionArgs(runner, c), '--list', '--reporter=json'], {
-    cwd: runner.cwd, timeoutMs, env: { ...cleanEnv(), PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile },
+    cwd: runner.cwd, timeoutMs, signal, env: { ...cleanEnv(), PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile },
   });
   if (!existsSync(reportFile)) return { ok: false, code: 'UNSUPPORTED_RUNNER', observation: `playwright --list produced no report (exit ${String(run.exitCode)})` };
   const report = JSON.parse(readFileSync(reportFile, 'utf8')) as { suites?: JsonSuite[] };

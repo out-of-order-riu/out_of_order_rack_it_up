@@ -57,11 +57,13 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
       {!!detection?.workflow?.reliability?.deliveries.length && <details className="diagnostics">
         <summary>Query delivery evidence</summary>
         <p>Response delivery times in milliseconds from each replay start. Reversed runs include confirmation attempts.</p>
-        <table className="delivery-evidence">
-          <thead><tr><th>Order</th><th>Earlier query (ms)</th><th>Latest query (ms)</th><th>Settled result</th></tr></thead>
-          <tbody>{detection.workflow.reliability.deliveries.map((row,i)=>
-            <tr key={i}><td>{row.name}</td><td>{row.earlier}</td><td>{row.latest}</td><td>{row.result}</td></tr>)}</tbody>
-        </table>
+        <div className="table-scroll">
+          <table className="delivery-evidence">
+            <thead><tr><th>Order</th><th>Earlier query (ms)</th><th>Latest query (ms)</th><th>Settled result</th></tr></thead>
+            <tbody>{detection.workflow.reliability.deliveries.map((row,i)=>
+              <tr key={i}><td>{row.name}</td><td>{row.earlier}</td><td>{row.latest}</td><td>{row.result}</td></tr>)}</tbody>
+          </table>
+        </div>
       </details>}
       {detection?.workflow?.shots.some(s=>report.images?.[s]) && <details>
         <summary>Workflow screenshots</summary>
@@ -106,6 +108,10 @@ export function ReportView({ report, open }: { report: Report; open: (finding: F
           {detection.diagnostics.reason && <><dt>Run limit</dt><dd>{detection.diagnostics.reason}</dd></>}
         </dl>
       </details>}
+      <div className="report-actions-bar">
+        <a className="jump-link" href="#agent-export">Jump to Export for Coding Agent (Markdown / JSON) ↓</a>
+        <span className="muted">Per-finding Playwright regression export (when supported) appears inside each finding detail view.</span>
+      </div>
     </div>
     {detection?.modules && <section className="panel" aria-label="Module outcomes">
       <h2>Module outcomes</h2>

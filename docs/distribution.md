@@ -4,7 +4,7 @@
 
 [v1.0.0](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.0.0) is published. On 13 December 2026 npm latest resolved to 1.0.0. Anonymous GHCR requests for 1.0.0 and latest returned the same index, `sha256:3a9302c31c94325c84acd7dbe869becc23a4c2f253579b512f74f7574d405c92`. The Linux amd64 image identifies revision `0335189`. The GitHub release has no attached binaries. Use the registries.
 
-The installed Commander executable is dist/engine/cli.js. It retains init, scan, a11y and guided. The production module adds setup, dashboard and demo. Dashboard serves built Vite assets from an in-memory allowlist behind the bridge's host and same-origin checks on port 5174. No separate bridge port opens. Demo adds the vanilla Paper & Grain server on 127.0.0.1:5173. The package includes compiled engine JS and declarations, UI assets, bridge and AI modules, advisor evidence projection, guided Orders workflow, demo files and bindings. React is bundled into the UI. Vite, TypeScript, tsx, the React demo and development dependency trees stay out.
+The installed Commander executable is dist/engine/cli.js. It retains init, scan, a11y and guided. The production module adds setup, dashboard and demo. Dashboard serves built Vite assets from an in-memory allowlist behind the bridge's host and same-origin checks on port 5174. No separate bridge port opens. Demo adds the vanilla Paper & Grain server on 127.0.0.1:5173. The package includes compiled engine JS and declarations, UI assets, bridge including dashboard/server/v2.mjs, AI modules, advisor evidence projection, guided Orders workflow, demo files and bindings. React is bundled into the UI. Vite, TypeScript, tsx, the React demo and development dependency trees stay out.
 
 Use the [quick start](../README.md) for public installs. The local tag `outoforder:test` exists only after a build. To test source changes, build in a clean checkout with Node 24 and Docker BuildKit (Linux amd64). In Bash:
 
@@ -23,6 +23,14 @@ docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data outoforder:tes
 `npm pack` creates `outoforder-<version>.tgz`. For version 1.0.0, install the local build with `npm install -g ./outoforder-1.0.0.tgz`, then run `outoforder setup` and `outoforder demo`. Use `outoforder --help` for all commands. Stop either launch with Ctrl+C.
 
 Docker and the CI distribution artifact use the fixed filename `release.tgz` for the same package bytes. The local commands above copy the versioned file to that name, while CI renames it. Repeat the pack and copy steps before rebuilding the image. Docker installs production dependencies from the root lockfile.
+
+Run `npm run test:package` from the checkout after installing the root, dashboard and demo dependencies and the matching Chromium headless shell. Leave loopback port 5174 free. The smoke check builds and packs the npm tarball, prints its SHA-512, and installs it into a temporary project with a private data directory. It exercises the installed CLI, both dashboard modes, and MCP reconnection to a synthetic live coordinator before checking stored results. Functional CI is configured for Node 24 on Windows, macOS and Linux. On [PR #12](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/49894879191) Ubuntu packaging passed, Windows compared a short path with its long equivalent, macOS was cancelled and the fixture job measured a 999 ms probe against a 1000 ms minimum. The integration resolves both Windows paths and waits for the measured probe deadline unless cancelled. Hosted checks on the combined revision are pending.
+
+## Local MCP installation
+
+Build the candidate archive as above. From a fresh install directory, use `npm install --omit=dev /absolute/path/to/release.tgz`. Set the client's command to the absolute Node executable and the first argument to the installed `node_modules/outoforder/dist/engine/cli.js`. Follow it with separate arguments `test`, `mcp`, `--manifest` and the absolute V2 manifest. The SDK is a runtime dependency. The adapter remains private and is separate from this reader. See [client templates](v2/mcp-compatibility.md) in the checkout.
+
+Use the same private data directory for CLI, agent and local dashboard. Set `OUTOFORDER_V2_MANIFEST` for the dashboard before launch. Restart after changing the binding. MCP uses stdio, never a published port. The local bridge checks the loopback peer as well as host and origin for V2. Use native local installation for V2 reads. A container port mapping does not guarantee a loopback peer inside the container. The Docker demo remains a local V1 workflow.
 
 ## Operator settings
 

@@ -576,3 +576,16 @@ test('judge sample exposes the local gap before consent without sending evidence
     assert.equal(sent, 0);
   });
 });
+
+test('Adaption unavailable keeps a labelled offline example and manual review', async () => {
+  await withPage(async page => {
+    await page.route('**/api/adaption/coverage', route => route.fulfill({ status:503, json:{ error:'Unavailable' } }));
+    await importFiles(page, [json('report.json', fullReport)]);
+    const panel = page.locator('.planner');
+    await panel.getByText('Analyze Coverage').click();
+    await panel.getByText(/Adaption unavailable/).waitFor({ timeout:5000 });
+    await panel.getByText(/Example check/).click();
+    assert(await panel.getByText(/two overlapping searches/).isVisible());
+    assert.equal(await panel.getByText('Download QA Plan').count(), 0);
+  });
+});

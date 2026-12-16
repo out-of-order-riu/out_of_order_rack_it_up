@@ -4,7 +4,7 @@
  * Nothing here decides a verdict: the pure adjudicator does, from the recorded attempts.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { adjudicateCase, assessAttempt, refuseCase, supportCode, type JobEnd } from '../domain/adjudicate.js';
 import { checkGrant, isLoopbackOrigin, planDigest, sha256Hex } from '../domain/approval.js';
@@ -12,8 +12,11 @@ import type { AttemptRole, FailureCode } from '../domain/failureCodes.js';
 import { AttemptSchema, EventSchema, ROLE_SCHEDULE, TERMINAL_JOB_STATES, type AdapterEvent, type Attempt, type Case, type Manifest, type Verdict } from '../domain/schemas.js';
 import type { EvidenceStore } from '../evidence/store.js';
 import type { JobRow, Ledger } from '../ledger/ledger.js';
+import { projectScope } from '../project.js';
 import { cleanEnv, checkSelection, locateRunner, readReport, selectionArgs, type RunnerLocation } from './playwright.js';
 import { runProcess, type ProcessResult } from './process.js';
+import { READ_LEASE_PREFIX, removeRecoveredEndpoint, startReadEndpoint } from './readEndpoint.js';
+import type { ReadEndpoint } from './readWire.js';
 
 export interface CoordinatorDeps {
   ledger: Ledger;
@@ -83,12 +86,13 @@ export async function runCase(deps: CoordinatorDeps, req: RunRequest): Promise<R
   const c = req.manifest.cases.find(x => x.id === req.caseId);
   if (!c) throw new Error(`no case ${req.caseId} in the manifest`);
   const project = req.manifest.project;
+  const scope = projectScope(realpathSync.native(req.root), project);
   const plan = describePlan(req.root, req.manifest, c, deps.versions.adapter);
 
   const fixtureName = project;
   if (ledger.leaseState(fixtureName) === 'quarantined') throw new Error(`fixture ${fixtureName} is quarantined; run \`outoforder test reset\` first`);
 
-  const { job, created } = ledger.createJob({ project, planDigest: plan.planDigest, requestKey: req.requestKey });
+  const { job, created } = ledger.createJob({ project, projectScope: scope, planDigest: plan.planDigest, requestKey: req.requestKey });
   if (!created) {
     const verdict = TERMINAL_JOB_STATES.includes(job.state) ? await store.readVerdict(job.id, c.id).catch(() => null) : null;
     return { job, verdict, created };
@@ -109,7 +113,7 @@ export async function runCase(deps: CoordinatorDeps, req: RunRequest): Promise<R
   const unsupported = supportCode(c);
   if (unsupported) return finishRefused(unsupported, 'outside the version 1 envelope');
   if (!isLoopbackOrigin(plan.origin)) return finishRefused('TARGET_NOT_AUTHORIZED', 'the target is not a loopback origin');
-  const grant = checkGrant(req.grant, { project, caseId: c.id, planDigest: plan.planDigest, origin: plan.origin, now: new Date() });
+  const grant = checkGrant(req.grant, { project, projectScope: scope, caseId: c.id, planDigest: plan.planDigest, origin: plan.origin, now: new Date() });
   if (!grant.ok) return finishRefused('TARGET_NOT_AUTHORIZED', `approval ${grant.reason}; run \`outoforder test approve\``);
   if (!plan.located.ok) return finishRefused(plan.located.code, plan.located.observation);
   const runner: RunnerLocation = plan.located.runner;
@@ -117,9 +121,10 @@ export async function runCase(deps: CoordinatorDeps, req: RunRequest): Promise<R
 
   const work = path.join(deps.workDir, job.id);
   mkdirSync(work, { recursive: true });
+  let endpoint: ReadEndpoint | undefined;
   try {
     // Hold the lease from here on: it is also how other coordinators sharing this ledger see the job is alive.
-    const holder = `pid-${process.pid}-${randomUUID().slice(0, 8)}`;
+    let holder = `pid-${process.pid}-${randomUUID()}`;
     const lease = ledger.acquireLease(fixtureName, job.id, holder, LEASE_TTL_MS);
     if (!lease.ok) {
       ledger.transition(job.id, 'failed', lease.reason === 'held' ? `fixture held by ${lease.jobId}` : 'fixture quarantined');
@@ -145,8 +150,21 @@ export async function runCase(deps: CoordinatorDeps, req: RunRequest): Promise<R
     }, POLL_MS);
 
     const attempts: Attempt[] = [];
-    try {
-      const selection = await checkSelection(runner, c, path.join(work, 'list.json'), c.timing.attemptDeadlineMs);
+    execute: try {
+      try {
+        endpoint = await startReadEndpoint({ project, projectScope: scope, ledger, store }, job.id,
+          () => ledger.liveLease(fixtureName, job.id) === holder);
+        const advertised = READ_LEASE_PREFIX + holder;
+        if (ledger.renameLiveLease(fixtureName, holder, advertised)) holder = advertised;
+        else { endpoint.close(); endpoint = undefined; end('lease-lost'); }
+      } catch {
+        endpoint?.close();
+        endpoint = undefined;
+        log('live reads are unavailable; stored results remain available');
+      }
+      if (aborted()) break execute;
+      const selection = await checkSelection(runner, c, path.join(work, 'list.json'), c.timing.attemptDeadlineMs, abort.signal);
+      if (aborted()) break execute;
       if (!selection.ok) {
         ledger.releaseLease(fixtureName, holder, 'verified'); // nothing of the fixture ran
         return await finishRefused(selection.code, selection.observation);
@@ -275,6 +293,7 @@ export async function runCase(deps: CoordinatorDeps, req: RunRequest): Promise<R
     log(`verdict: ${verdict.disposition}${verdict.code ? ` ${verdict.code}` : ''}${verdict.violatedAssertion ? ` (${verdict.violatedAssertion})` : ''}`);
     return { job: ledger.getJob(job.id) as JobRow, verdict, created };
   } finally {
+    endpoint?.close();
     rmSync(work, { recursive: true, force: true });
   }
 
@@ -291,6 +310,7 @@ export async function recoverJobs(deps: Pick<CoordinatorDeps, 'ledger' | 'store'
   const out: Verdict[] = [];
   // Grace period: a job between creation and its first lease is not abandoned yet.
   for (const job of deps.ledger.recoverInterrupted(LEASE_TTL_MS)) {
+    if (job.projectScope) removeRecoveredEndpoint(job.projectScope, job.id);
     const have = new Set(deps.ledger.verdicts(job.id).map(v => v.caseId));
     const { attempts } = await deps.store.listAttempts(job.id);
     for (const c of await deps.store.listCases(job.id)) {

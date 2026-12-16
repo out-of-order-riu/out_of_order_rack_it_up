@@ -30,7 +30,7 @@ export function GuidedPanel({ session, busy, onRun }: {
           ? 'Any authorized 127.0.0.1 page with a port. No workflow or baseline is run.'
           : <>Expected page: <code>{selected.route}</code> on the authorized local demo. The workflow runs three baseline checks and stops at the first inconclusive replay.</>}</p>
       </div>
-      <label htmlFor="guided-target">Target URL</label>
+      <label htmlFor="guided-target">Guided workflow URL</label>
       <div className="scan-controls">
         <span className="command-prefix" aria-hidden="true">$ outoforder guided</span>
         <input id="guided-target" type="url" required value={target} disabled={busy}

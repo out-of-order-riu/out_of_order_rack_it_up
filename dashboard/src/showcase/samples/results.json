@@ -1,0 +1,248 @@
+{
+  "state": "recorded",
+  "funnel": {
+    "stages": {
+      "requested": 6,
+      "supported": 6,
+      "reached": 6,
+      "control-valid": 4,
+      "intervention-verified": 4,
+      "evaluated": 4,
+      "confirmed": 1
+    },
+    "stops": {
+      "EARLIER_CANCELLED_BY_APP": 1,
+      "NO_OVERLAP": 1
+    }
+  },
+  "cases": [
+    {
+      "caseId": "search-buggy",
+      "disposition": "confirmed",
+      "code": null,
+      "stoppedAt": null,
+      "counts": {
+        "native": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        },
+        "control": {
+          "run": 3,
+          "valid": 3,
+          "violated": 0
+        },
+        "treatment": {
+          "run": 1,
+          "valid": 1,
+          "violated": 1
+        },
+        "sham": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        },
+        "confirm-control": {
+          "run": 3,
+          "valid": 3,
+          "violated": 0
+        },
+        "confirm-treatment": {
+          "run": 3,
+          "valid": 3,
+          "violated": 3
+        }
+      }
+    },
+    {
+      "caseId": "search-fixed",
+      "disposition": "no-violation-observed",
+      "code": null,
+      "stoppedAt": "confirmed",
+      "counts": {
+        "native": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        },
+        "control": {
+          "run": 3,
+          "valid": 3,
+          "violated": 0
+        },
+        "treatment": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        },
+        "sham": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "confirm-control": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "confirm-treatment": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        }
+      }
+    },
+    {
+      "caseId": "control-abort",
+      "disposition": "inapplicable",
+      "code": "EARLIER_CANCELLED_BY_APP",
+      "stoppedAt": "control-valid",
+      "counts": {
+        "native": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        },
+        "control": {
+          "run": 1,
+          "valid": 0,
+          "violated": 0
+        },
+        "treatment": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "sham": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "confirm-control": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "confirm-treatment": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        }
+      }
+    },
+    {
+      "caseId": "control-no-overlap",
+      "disposition": "inconclusive",
+      "code": "NO_OVERLAP",
+      "stoppedAt": "control-valid",
+      "counts": {
+        "native": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        },
+        "control": {
+          "run": 1,
+          "valid": 0,
+          "violated": 0
+        },
+        "treatment": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "sham": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "confirm-control": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "confirm-treatment": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        }
+      }
+    },
+    {
+      "caseId": "control-impatient",
+      "disposition": "timing-sensitive",
+      "code": null,
+      "stoppedAt": "confirmed",
+      "counts": {
+        "native": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        },
+        "control": {
+          "run": 3,
+          "valid": 3,
+          "violated": 0
+        },
+        "treatment": {
+          "run": 1,
+          "valid": 1,
+          "violated": 1
+        },
+        "sham": {
+          "run": 1,
+          "valid": 1,
+          "violated": 1
+        },
+        "confirm-control": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "confirm-treatment": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        }
+      }
+    },
+    {
+      "caseId": "control-unnamed",
+      "disposition": "suspected",
+      "code": null,
+      "stoppedAt": "confirmed",
+      "counts": {
+        "native": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        },
+        "control": {
+          "run": 3,
+          "valid": 3,
+          "violated": 0
+        },
+        "treatment": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        },
+        "sham": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "confirm-control": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        },
+        "confirm-treatment": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        }
+      }
+    }
+  ]
+}

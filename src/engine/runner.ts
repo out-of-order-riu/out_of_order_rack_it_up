@@ -680,14 +680,18 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
       backResponded = page.url() !== urlBefore;
     }
 
-    const remaining = thresholdMs - (st.now() - started);
-    if (remaining > 0) await sleepAbortable(remaining, st, signal);
+    // A timer can wake just before the deadline. Count only observed time.
+    let elapsedMs = st.now() - started;
+    while (elapsedMs < thresholdMs && !st.aborted && !signal?.aborted) {
+      await sleepAbortable(thresholdMs - elapsedMs, st, signal);
+      elapsedMs = st.now() - started;
+    }
 
     return {
       cancelResponded,
       backResponded,
       linkResponded,
-      elapsedMs: st.now() - started,
+      elapsedMs,
       attemptedControls: attempted,
     };
   }

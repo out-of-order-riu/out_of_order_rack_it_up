@@ -122,6 +122,7 @@ function Planner({ report, evidence, mapping, lines }: {
       const data = await response.json();
       if (controller.signal.aborted) return;
       if (response.ok && Array.isArray(data?.recommendations)) setResult({ plan: data, context });
+      else if (response.status === 503) setMessage('Adaption unavailable. No plan was generated. Use the offline example above. Check the server configuration before retrying.');
       else setMessage(typeof data?.error === 'string' ? data.error : 'Plan unavailable.');
     } catch {
       if (!controller.signal.aborted) setMessage('Plan unavailable. Check the local bridge and try again.');
@@ -155,8 +156,16 @@ function Planner({ report, evidence, mapping, lines }: {
   }
 
   return <section className="panel planner" aria-labelledby="advisor">
-    <p className="eyebrow">Powered by Adaption</p>
+    <p className="eyebrow">Sponsor integration · Adaption</p>
     <h2 id="advisor">Adaptive QA Planner</h2>
+    <p>Turn a gap in the report into a manual check. Review coverage offline.
+      Adaption can propose a prerequisite, an observable result and what remains uncertain.
+      Suggestions never change a verdict or run a test.</p>
+    <details><summary>Example check · illustrative only, no provider call</summary>
+      <p>Use the synthetic shop with two overlapping searches. Type “re”, then “react”.
+        After both replies, the results should still match “react”. If the requests never overlap,
+        this check cannot establish how the page handles reversed replies.</p>
+    </details>
     <h3>{lines[0]}</h3>
     {lines.slice(1).map(line => <p key={line}>{line}</p>)}
     {!!evidence.detail?.samples.length && <details>
@@ -183,6 +192,11 @@ function Planner({ report, evidence, mapping, lines }: {
     <button type="button" disabled={loading || !!warning} onClick={() => void analyze()}>
       {loading ? 'Analyzing coverage…' : 'Analyze Coverage'}
     </button>
+    {loading && <button type="button" onClick={() => {
+      request.current?.abort();
+      setLoading(false);
+      setMessage('Stopped waiting. A request already sent to Adaption cannot be recalled.');
+    }}>Stop waiting</button>}
     {message && <p role="status">{message}</p>}
     {message && !plan && <RequestRecovery evidence={evidence} />}
     {message && !plan && evidence.coverage.known && evidence.coverage.journeys === 0 &&

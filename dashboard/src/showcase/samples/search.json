@@ -1,0 +1,38 @@
+{
+  "report": {
+    "findings": [
+      {
+        "id": "finding-001-race-reorder",
+        "type": "race-reorder",
+        "summary": "Delivering responses in order [1, 0] during \"Rapid re-input on #search\" diverged from baseline state",
+        "verdict": "CONFIRMED",
+        "violatedInvariants": [
+          "input-output-binding:demo-shop-search-results"
+        ],
+        "reproductions": {
+          "passed": 3,
+          "total": 3
+        },
+        "evidence": {
+          "diff": [
+            {
+              "field": "visibleText",
+              "baseline": "Paper & Grain Checkout Orders Shop desk essentials Search products Results for “react” React Notebook $12",
+              "perturbed": "Paper & Grain Checkout Orders Shop desk essentials Search products Results for “re” Redwood Desk Tray $19 Reed Pen Cup $14 React Notebook $12"
+            }
+          ]
+        },
+        "screenshots": {
+          "baseline": "runs/demo/screenshots/search-baseline.png",
+          "failing": "runs/demo/screenshots/search-failing.png"
+        }
+      }
+    ]
+  },
+  "scope": {
+    "method": "localhost",
+    "verifiedAt": "2026-12-13T12:08:10.745Z",
+    "target": "http://127.0.0.1:5173/shop",
+    "origin": "http://127.0.0.1:5173"
+  }
+}

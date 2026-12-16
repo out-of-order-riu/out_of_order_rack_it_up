@@ -12,6 +12,8 @@ Open the evidence to compare the two states and see which checks ran. A develope
 
 ## Before presenting
 
+For this candidate start with the [one-click showcase walkthrough](semifinal-release.md). Label the interactive illustration, saved evidence and local runs separately.
+
 The public commands install the original release. Use the [source setup](../README.md#run-the-dashboard-with-the-demo-shop) from this branch for the new guidance and local priority preview. Stop any previous demo before reusing the ports.
 
 **Linux amd64 image** with Chromium and a persistent report volume

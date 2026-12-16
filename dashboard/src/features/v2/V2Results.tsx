@@ -5,10 +5,10 @@ import { useEffect, useState } from 'react';
 
 type ToolResult<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
 type Job = { jobId: string; state: string; createdAt: string };
-type Coverage = { jobId: string; state: string; funnel: { stages: Record<string, number>; stops: Record<string, number> }; cases: { caseId: string; disposition: string; stoppedAt: string | null; code: string | null }[] };
+type Coverage = { jobId: string; state: string; evidence?: 'unavailable'; funnel: { stages: Record<string, number>; stops: Record<string, number> }; cases: { caseId: string; disposition: string; stoppedAt: string | null; code: string | null }[] };
 type Findings = { confirmed: { caseId: string; violatedAssertion: string | null }[]; unscored: { caseId: string; disposition: string; code: string | null }[] };
 type CaseReport = {
-  caseId: string; testTitle: string; disposition: string; scored: boolean; violatedAssertion: string | null;
+  caseId: string; disposition: string; scored: boolean; violatedAssertion: string | null;
   stop: { code: string; condition: string; remedy: string; observation: string | null } | null;
   counts: Record<string, { run: number; valid: number; violated: number }>;
   attempts: { attemptId: string; role: string; pairIndex: number | null; valid: boolean; outcome: string | null; code: string | null; durationMs: number }[];
@@ -37,6 +37,8 @@ export function V2Results() {
 
   async function openJob(id: string) {
     setJobId(id);
+    setCoverage(undefined);
+    setFindings(undefined);
     setReport(undefined);
     setError('');
     try {
@@ -63,8 +65,11 @@ export function V2Results() {
     {coverage && findings && <>
       <section className="panel" aria-label="Funnel">
         <h2>Funnel</h2>
-        <p>{STAGES.map(s => `${s} ${coverage.funnel.stages[s] ?? 0}`).join(' → ')}</p>
+        {coverage.evidence === 'unavailable' ? <p className="empty">Stored case evidence is unavailable.</p> :
+          <p>{STAGES.map(s => `${s} ${coverage.funnel.stages[s] ?? 0}`).join(' → ')}</p>}
         {Object.entries(coverage.funnel.stops).map(([code, n]) => <p key={code}>stopped: {code} × {n}</p>)}
+        {coverage.cases.filter(c => c.disposition === 'unavailable' || c.disposition === 'pending').map(c =>
+          <p key={c.caseId}>{c.caseId} · {c.disposition}</p>)}
       </section>
       <section className="panel" aria-label="Confirmed findings">
         <h2>Confirmed findings</h2>
@@ -79,7 +84,6 @@ export function V2Results() {
     </>}
     {report && <section className="panel" aria-label="Case report">
       <h2>{report.caseId}</h2>
-      <p>{report.testTitle}</p>
       <p><strong>{report.disposition}</strong>{report.violatedAssertion ? ` · breaks ${report.violatedAssertion}` : ''}{report.scored ? ' · scored' : ' · not scored'}</p>
       {report.stop && <p>{report.stop.code}: {report.stop.condition} → {report.stop.remedy}{report.stop.observation ? ` (${report.stop.observation})` : ''}</p>}
       <table className="v2-table">

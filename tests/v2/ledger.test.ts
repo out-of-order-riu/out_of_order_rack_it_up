@@ -29,6 +29,33 @@ afterEach(async () => {
 const start = (requestKey = 'client-1') => ledger.createJob({ project: 'mealie', planDigest: DIGEST, requestKey });
 
 describe('jobs', () => {
+  it('migrates v1 history without assigning root ownership or losing dependent rows', () => {
+    const legacyFile = path.join(dir, 'legacy.sqlite');
+    const v1 = new DatabaseSync(legacyFile);
+    v1.exec(`PRAGMA user_version = 1;
+      CREATE TABLE jobs (
+        id TEXT PRIMARY KEY, project TEXT NOT NULL, plan_digest TEXT NOT NULL, request_key TEXT NOT NULL,
+        state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        UNIQUE (project, plan_digest, request_key));
+      CREATE TABLE job_transitions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL REFERENCES jobs(id),
+        at INTEGER NOT NULL, from_state TEXT NOT NULL, to_state TEXT NOT NULL, note TEXT);
+      INSERT INTO jobs VALUES ('job-legacy', 'mealie', '${DIGEST}', 'key', 'preparing', 1, 1);
+      INSERT INTO job_transitions (job_id, at, from_state, to_state) VALUES ('job-legacy', 1, 'queued', 'preparing');`);
+    v1.close();
+    const migrated = openLedger(legacyFile);
+    try {
+      expect(migrated.getJob('job-legacy')).toMatchObject({ project: 'mealie', projectScope: null, state: 'preparing' });
+      expect(migrated.transitions('job-legacy')).toMatchObject([{ to: 'preparing' }]);
+      expect(migrated.listJobs('mealie', { projectScope: DIGEST })).toEqual([]);
+      const input = { project: 'mealie', projectScope: DIGEST, planDigest: DIGEST, requestKey: 'key' };
+      const scoped = migrated.createJob(input);
+      expect(scoped.created).toBe(true);
+      expect(migrated.createJob(input)).toEqual({ ...scoped, created: false });
+      expect(migrated.listJobs('mealie', { projectScope: DIGEST })).toEqual([scoped.job]);
+    } finally { migrated.close(); }
+  });
+
   it('deduplicates a repeated start by project, plan and request key', () => {
     const a = start();
     const b = start();

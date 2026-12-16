@@ -62,19 +62,28 @@ Data is kept outside the repository, in `~/.outoforder/v2`. Set `OUTOFORDER_HOME
 
 ## Connect an MCP client (read-only)
 
-The server exposes 8 read-only tools: workflow_list, workflow_validate, run_list, coverage_get, findings_list, finding_get, evidence_get and runs_compare. None of them can start, cancel or approve a run. Use the installed `outoforder` binary. Do not use `npx`: it would fetch whatever package has that name from the registry if OutOfOrder is not installed.
+The nine read-only tools are `project_doctor`, `workflow_list`, `workflow_validate`, `run_list`, `coverage_get`, `findings_list`, `finding_get`, `evidence_get` and `runs_compare`. Use the installed `outoforder` binary.
 
-```bash
-# Claude Code
-claude mcp add outoforder -- outoforder test mcp --manifest /absolute/path/outoforder.v2.json
+`project_doctor` takes `{}` and reports static readiness, supported schedules, plan digests and local approval status. It checks Playwright package metadata inside the selected project root. Chromium, test selection and live fixture readiness are reported as `unchecked`. Use the interactive terminal commands for live checks and approvals.
+
+MCP and the V2 dashboard load their operator-selected manifest at startup. Restart the corresponding process to load a changed manifest. History and approvals are scoped to the canonical project directory and manifest project slug. Legacy jobs can be inspected with `outoforder test status <jobId>` in the terminal. Renew approvals created before root scoping with `outoforder test approve`.
+
+The terminal, MCP and the dashboard use the same read tools for stored history and can reattach to an active job by ID. [Local coordinator reads](../../docs/v2/coordinator-reads.md)
+
+```text
+outoforder runs list --manifest outoforder.v2.json --limit 20
+outoforder runs show <jobId> --manifest outoforder.v2.json
+outoforder runs show <jobId> --case <caseId>
+outoforder runs show <jobId> --attempt <attemptId>
+outoforder runs show <jobId> --findings
+outoforder runs compare <beforeJobId> <afterJobId>
 ```
 
-```toml
-# Codex (~/.codex/config.toml)
-[mcp_servers.outoforder]
-command = "outoforder"
-args = ["test", "mcp", "--manifest", "/absolute/path/outoforder.v2.json"]
-```
+Each command writes a JSON result with `ok` and either `data` or `error`. Errors exit with status 1. Pass the returned `data.nextCursor` as JSON to `runs list --cursor` to continue paging. A `null` cursor marks the last page. Coverage shows pending and unavailable cases explicitly. Comparison uses each job's saved case snapshot and reports `unevaluable` when a job is incomplete or the required evidence is missing. Shared reports display registered case IDs and protocol stop conditions and remedies. Raw titles, operation paths and failure observations stay in the local records.
+
+The stdio server negotiates MCP through `2025-11-25`. Successful tool calls contain JSON text and, on `2025-06-18` and later supported revisions, the matching structured result. Requests are limited to 1 MiB of UTF-8 before the newline delimiter. Oversized lines are discarded through the next newline. Tool payloads are capped at 64 KiB before framing, and complete stdout frames are capped at 256 KiB including JSON escaping, both result formats and the final newline. Cancelling a request suppresses its reply. A read already in progress can finish locally without changing the job.
+
+See the [V2 MCP compatibility matrix and client setup](../../docs/v2/mcp-compatibility.md) for local tarball verification, launch examples and pending checks.
 
 ## Build and pack
 

@@ -58,11 +58,11 @@ it('survives a hard kill mid-write: committed rows stay, the torn write is gone,
 it('refuses a ledger written by a newer build instead of touching it', () => {
   const file = path.join(dir, 'newer.sqlite');
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA user_version = 2');
+  db.exec('PRAGMA user_version = 99');
   db.close();
   expect(() => openLedger(file)).toThrow(/newer than this build/);
   const after = new DatabaseSync(file);
-  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 });
+  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 99 });
   expect(after.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all()).toEqual([]);
   expect(after.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'delete' });
   after.close();
