@@ -13,7 +13,7 @@ for (const file of readdirSync(root, { recursive: true })) {
   assert.match(file.replaceAll('\\', '/'), /^(index\.html|assets\/[\w.-]+\.(css|js))$/);
   if (file !== 'index.html') assert(referenced.delete(file.replaceAll('\\', '/')), 'Unexpected or stale asset. Build into fresh output.');
   size += statSync(path).size;
-  assert.doesNotMatch(readFileSync(path, 'utf8'), /\/api\/|OUTOFORDER_|ledger\.sqlite|127\.0\.0\.1:5174|localhost:5175|storageState|\.v2\.json|node_modules\//);
+  assert.doesNotMatch(readFileSync(path, 'utf8'), /\/api\/|OUTOFORDER_|ledger\.sqlite|127\.0\.0\.1:5174|localhost:5175|storageState|\.v2\.json|mcp_servers|mcpServers|project_doctor|McpSetup|node_modules\//);
 }
 assert.equal(referenced.size, 0);
 assert(size <= 20 * 1024 ** 2);

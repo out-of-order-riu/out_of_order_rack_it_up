@@ -2,6 +2,17 @@
 
 On 16 December 2026, [baseline 402b285](https://github.com/out-of-order-riu/out_of_order_rack_it_up/commit/402b2858b96aaa4c39863e2fa1fa03ebb5bddfb4) ran on Windows 10.0.26300, Node 26.13.1, Playwright 1.65.2 and Chromium 159.0.8154.6. These are saved measurements of controlled fixtures. They do not estimate accuracy on unfamiliar apps. [Machine-readable rows](benchmark-results.json) include the common metadata, misses, counts and timing.
 
+## Integration checks are separate from detection results
+
+| Synthetic check on the combined build | Observed result |
+|---|---|
+| MCP handlers, SDK, stdio, read endpoint and projections | 32/32 targeted tests passed |
+| Local bridge and CLI/MCP parity | 2/2 tests passed, including live reads and stored evidence |
+| Installed independent client | 9/9 tools checked on each of two protocol versions |
+| Installed Codex app-server 0.178.0-alpha.5 | 2/2 processes completed discovery, reads, denial and shutdown |
+
+These checks exercise the evidence path. They add no new benchmark cases. See [package digest and client limitations](v2/mcp-compatibility.md).
+
 ## RaceBench • matching confirmations per 19 labelled bugs
 
 | Strategy and seed | Assisted | Unassisted | Extra assisted findings |

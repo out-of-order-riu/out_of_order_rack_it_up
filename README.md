@@ -10,6 +10,16 @@
 
 [Mobile preview](docs/images/showcase-375.png) · [Recorded search evidence](docs/sample-report/) · [Benchmarks](docs/BENCHMARK.md) · [Report-only CI](docs/report-ci.md)
 
+## Read local evidence with a coding agent
+
+Run approved tests yourself. In **V2 Playwright Preview → Connect a coding agent**, copy the configuration for [Codex](docs/v2/mcp-compatibility.md#codex), [Claude Code](docs/v2/mcp-compatibility.md#claude-code) or [Antigravity CLI](docs/v2/mcp-compatibility.md#google-antigravity). Replace the paths and restart the client. Use a local installation of the candidate tarball with Node 24+. The registry version predates this integration.
+
+The client starts `outoforder test mcp --manifest /absolute/project/outoforder.v2.json` over stdio. Use the same project directory and `OUTOFORDER_HOME` as your local run. Ask your agent to list runs, inspect coverage, and explain the matched-delay control for a confirmed case. It can reconnect using the job ID.
+
+Nine tools read scoped summaries. They cannot run tests, launch scans, edit the project or control a browser. Connect only a trusted client. It may send summaries to a model provider. The standalone showcase has no MCP connection.
+
+[Setup screenshot](docs/images/mcp-1280.png) · [Compatibility and troubleshooting](docs/v2/mcp-compatibility.md) · [Coordinator reads](docs/v2/coordinator-reads.md)
+
 ## Quick start
 
 ### Semifinal candidate from source
@@ -36,6 +46,7 @@ For the standalone visitor experience run `npm --prefix dashboard run build:show
 |---|---|
 | V1 Explorer | What broke when timing changed? Review a baseline, rule, timeline and screenshots. Export evidence or a supported regression. |
 | V2 Playwright Preview | Did two declared reads actually overlap, and did the order matter? Inspect the seven stages and matched-delay control. |
+| Read-only MCP | What did my local run record? Inspect scoped V2 evidence from a coding client. |
 | Adaption Adaptive QA Planner | What should I check next? Optional suggestions use a previewed evidence summary. Local priorities always work without a key. |
 
 The [Playwright adapter](adapters/playwright/README.md) is private and unpublished. V2 execution requires a configured local fixture and approval. See [operations](docs/v2/operations.md). For coordinator development also run `npm --prefix adapters/playwright ci` and `npm --prefix adapters/playwright run build`.

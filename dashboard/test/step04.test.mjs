@@ -66,6 +66,7 @@ test('hosted showcase covers scenario cards, V2 stages/dispositions, unknown-has
     await page.goto(origin + '/#v2/calibration/search-fixed');
     await page.getByText(/Matched delay \(sham\): unavailable/).waitFor();
 
+    assert.equal(await page.locator('.mcp-setup').count(), 0);
     assert.deepEqual(errors, []);
     await page.close();
   }
@@ -117,6 +118,31 @@ test('local workspace opens saved scenario, timeline, and V2 preview cleanly acr
 
     await page.getByRole('button', { name: /V2 Playwright Preview/ }).click();
     await page.getByRole('heading', { name: 'V2 Playwright Preview' }).waitFor();
+    const setup = page.locator('.mcp-setup');
+    await setup.locator('summary').click();
+    const template = setup.locator('pre');
+    const guide = readFileSync(new URL('../../docs/v2/mcp-compatibility.md', import.meta.url), 'utf8');
+    const samples = [...guide.matchAll(/```(?:toml|json)\r?\n([\s\S]*?)\r?\n```/g)];
+    assert.equal(samples.length, 3);
+    for (const [index, match] of samples.entries()) {
+      await setup.locator('select').selectOption(String(index));
+      const actual = await template.innerText();
+      if (index) assert.deepEqual(JSON.parse(actual), JSON.parse(match[1]));
+      else assert.equal(actual.replaceAll(', ', ','), match[1].replaceAll('\r', '').replaceAll(', ', ','));
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    // Keep browser tests independent of the user's system clipboard.
+    await page.evaluate(() => {
+      let copied;
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async text => { copied = text; },
+        readText: async () => copied,
+      } });
+    });
+    await setup.getByRole('button', { name: 'Copy configuration' }).click();
+    await setup.getByText(/Template copied/).waitFor({ timeout: 4000 });
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await template.innerText());
+    await setup.locator('summary').click();
     await page.locator('.v2-list button').first().click();
     await page.getByText('4 of 6 evaluated').waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `local V2 overflow at ${vp.name}`);
@@ -125,6 +151,20 @@ test('local workspace opens saved scenario, timeline, and V2 preview cleanly acr
     await page.getByText(/cannot be attributed solely to request ordering/i).first().waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `local V2 case overflow at ${vp.name}`);
 
+    const run = page.locator('.v2-list button').first();
+    await page.route('**/api/v2/tools/coverage_get', route => route.fulfill({ json: { ok: true, data: {
+      ...results, cases: ['pending', 'unavailable'].map(disposition => ({ caseId: disposition, disposition })),
+    } } }));
+    await run.click();
+    await page.getByText(/Waiting for a verdict/).waitFor();
+    assert.equal(await page.locator('.v2-case-item button:disabled').count(), 2);
+    assert.equal(await page.getByRole('region', { name: 'Case report' }).count(), 0);
+    await page.route('**/api/v2/tools/coverage_get', route => route.fulfill({ json: { ok: true, data: {
+      ...results, evidence: 'unavailable', cases: [],
+    } } }));
+    await run.click();
+    await page.getByText(/Stored case evidence is unavailable/).waitFor();
+    assert.equal(await page.getByRole('region', { name: 'Funnel' }).count(), 0);
     assert.deepEqual(errors, []);
     await page.close();
   }

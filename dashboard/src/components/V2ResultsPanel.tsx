@@ -1,3 +1,4 @@
+import { McpSetup } from './McpSetup';
 import { useEffect, useState } from 'react';
 import {
   V2_ROLES,
@@ -140,6 +141,8 @@ export function V2ResultsPanel() {
           auto-executed from the browser.
         </p>
       </div>
+
+      <McpSetup />
 
       {error && (
         <p className="empty error" role="alert">

@@ -24,7 +24,13 @@ docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data outoforder:tes
 
 Docker and the CI distribution artifact use the fixed filename `release.tgz` for the same package bytes. The local commands above copy the versioned file to that name, while CI renames it. Repeat the pack and copy steps before rebuilding the image. Docker installs production dependencies from the root lockfile.
 
-Run `npm run test:package` from the checkout after installing the root, dashboard and demo dependencies and the matching Chromium headless shell. Leave loopback port 5174 free. The smoke check builds and packs the npm tarball, prints its SHA-512, and installs it into a temporary project with a private data directory. It exercises the installed CLI, both dashboard modes, and MCP reconnection to a synthetic live coordinator before checking stored results. Functional CI runs this check on Node 24 on Windows, macOS and Linux.
+Run `npm run test:package` from the checkout after installing the root, dashboard and demo dependencies and the matching Chromium headless shell. Leave loopback port 5174 free. The smoke check builds and packs the npm tarball, prints its SHA-512, and installs it into a temporary project with a private data directory. It exercises the installed CLI, both dashboard modes, and MCP reconnection to a synthetic live coordinator before checking stored results. Functional CI is configured for Node 24 on Windows, macOS and Linux. Hosted execution remains unverified.
+
+## Local MCP installation
+
+Build the candidate archive as above. From a fresh install directory, use `npm install --omit=dev /absolute/path/to/release.tgz`. Set the client's command to the absolute Node executable and the first argument to the installed `node_modules/outoforder/dist/engine/cli.js`. Follow it with separate arguments `test`, `mcp`, `--manifest` and the absolute V2 manifest. The SDK is a runtime dependency. The adapter remains private and is separate from this reader. See [client templates](v2/mcp-compatibility.md) in the checkout.
+
+Use the same private data directory for CLI, agent and local dashboard. Set `OUTOFORDER_V2_MANIFEST` for the dashboard before launch. Restart after changing the binding. MCP uses stdio, never a published port. The local bridge checks the loopback peer as well as host and origin for V2. Use native local installation for V2 reads. A container port mapping does not guarantee a loopback peer inside the container. The Docker demo remains a local V1 workflow.
 
 ## Operator settings
 

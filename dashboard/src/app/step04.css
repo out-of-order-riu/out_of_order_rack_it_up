@@ -294,3 +294,9 @@
     padding: 1.5rem 1rem 5rem;
   }
 }
+
+.mcp-setup { min-width: 0; overflow-wrap: anywhere; }
+.mcp-setup summary { color: #98c8ff; cursor: pointer; font-weight: 600; }
+.mcp-setup select { display: block; max-width: 100%; margin-top: .4rem; }
+.mcp-setup pre { background: #0b0c0d; padding: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcp-setup [role=status] { display: block; margin-top: .5rem; }
