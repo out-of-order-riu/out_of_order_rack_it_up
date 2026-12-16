@@ -39,6 +39,12 @@ async function check(demo) {
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(origin)
     await page.locator('#root button').first().waitFor({ state: 'attached', timeout: 10000 })
+    await page.locator('details > summary').filter({ hasText: 'Explore recorded examples' }).click()
+    await page.locator('a[href="#report/search"]').click()
+    await page.locator('.ooo-show img').nth(1).waitFor({ timeout: 5000 })
+    await page.locator('.ooo-show a[href="#overview"]').click()
+    await page.locator('a[href="#v2/calibration"]').click()
+    await page.locator('.ooo-show a[href="#v2/calibration/search-buggy"]').waitFor({ timeout: 5000 })
     assert.deepEqual(errors, [])
   } finally {
     await browser.close()
@@ -63,6 +69,7 @@ async function check(demo) {
 if (process.argv.includes('--container')) {
   await check(true)
 } else {
+  await import('./node_modules/outoforder/dashboard/server/v2.mjs')
   const cli = resolve('node_modules/outoforder/dist/engine/cli.js')
   process.env.OUTOFORDER_HOME = resolve('private reports')
   for (const key of ['GROQ_API_KEY', 'ADAPTION_API_KEY', 'OUTOFORDER_STORAGE_STATE']) delete process.env[key]

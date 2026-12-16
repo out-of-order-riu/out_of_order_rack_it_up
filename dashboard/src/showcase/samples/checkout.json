@@ -1,0 +1,38 @@
+{
+  "report": {
+    "findings": [
+      {
+        "id": "finding-001-double-submit",
+        "type": "double-submit",
+        "summary": "Duplicate submission during \"Repeat click on Create demo order\" created duplicated persisted records",
+        "verdict": "CONFIRMED",
+        "violatedInvariants": [
+          "mutation-idempotency-isolated-backend"
+        ],
+        "reproductions": {
+          "passed": 3,
+          "total": 3
+        },
+        "evidence": {
+          "diff": [
+            {
+              "field": "visibleText",
+              "baseline": "Paper & Grain Checkout Orders Checkout Redwood Desk Tray $19.00 Orders on this page are mock records stored in memory. Create demo order Demo orders: 1",
+              "perturbed": "Paper & Grain Checkout Orders Checkout Redwood Desk Tray $19.00 Orders on this page are mock records stored in memory. Create demo order Demo orders: 2"
+            }
+          ]
+        },
+        "screenshots": {
+          "baseline": "runs/demo/screenshots/checkout-baseline.png",
+          "failing": "runs/demo/screenshots/checkout-failing.png"
+        }
+      }
+    ]
+  },
+  "scope": {
+    "method": "localhost",
+    "verifiedAt": "2026-12-08T15:39:19.845Z",
+    "target": "http://127.0.0.1:51610/checkout",
+    "origin": "http://127.0.0.1:51610"
+  }
+}

@@ -55,6 +55,7 @@
     "dashboard/dist/assets/*.js",
     "dashboard/dist/assets/*.css",
     "dashboard/server/bridge.mjs",
+    "dashboard/server/v2.mjs",
     "dashboard/server/ai.mjs",
     "dashboard/server/adaption.mjs",
     "dashboard/src/features/report/advisorEvidence.mjs",

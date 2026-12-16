@@ -1,3 +1,4 @@
+import { Showcase } from '../showcase/Showcase';
 import { useRef, useState } from 'react';
 import { GuidedPanel } from '../features/guided/GuidedPanel';
 import type { GuidedPresetId } from '../features/guided/presets';
@@ -40,6 +41,7 @@ export function OverviewPage({ onReport, onScan, onGuidedRun, scanSession, guide
   }
 
   return <>
+    <details><summary>Explore recorded examples and interactive demo</summary><Showcase mode="local" /></details>
     <div className="section-heading"><span className="section-index">01</span><h2>Automatic testing</h2><span className="section-rule" /><span className="mode-tag">Discovery scan</span></div>
     <p className="mode-intro muted">Trying the bundled demo? Start <code>outoforder demo</code> or the Docker image. Choose the Paper &amp; Grain read-only preset and enter <code>http://127.0.0.1:5173/shop</code> to check whether results follow the latest search. Confirm permission before running because even read-only actions can change server state.</p>
     <section className="scan" aria-label="Automatic testing">
