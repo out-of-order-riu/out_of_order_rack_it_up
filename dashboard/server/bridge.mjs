@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { analyzeFindings } from './ai.mjs';
 import { analyzeCoverage } from './adaption.mjs';
+import { openV2 } from './v2.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const engineRoot = resolve(here, '../..');
@@ -250,13 +251,14 @@ async function guidedReportFiles(job) {
   return files;
 }
 
-export function createBridge({ port = 5175, host = '127.0.0.1', frontend, cwd = engineRoot, spawnScan = spawn, timeoutMs = 8 * 60_000, outputRoot = runsRoot, cliPath = cli, storageState = process.env.OUTOFORDER_STORAGE_STATE } = {}) {
+export function createBridge({ port = 5175, host = '127.0.0.1', frontend, cwd = engineRoot, spawnScan = spawn, timeoutMs = 8 * 60_000, outputRoot = runsRoot, cliPath = cli, storageState = process.env.OUTOFORDER_STORAGE_STATE, v2Manifest = process.env.OUTOFORDER_V2_MANIFEST } = {}) {
   // Operator-chosen private session for authenticated fixtures; never taken from a web request.
   if (storageState && !existsSync(storageState)) throw new Error('OUTOFORDER_STORAGE_STATE file not found.');
   const sessionArgs = storageState ? ['--storage-state', resolve(storageState)] : [];
   const jobs = new Map();
   let active;
   let activeChild;
+  let v2;
   let closing = false;
   // Production has already verified Playwright's configured cache at startup.
   const childEnvironment = () => frontend ? withoutProviderKeys(process.env) : scannerEnvironment();
@@ -284,6 +286,23 @@ export function createBridge({ port = 5175, host = '127.0.0.1', frontend, cwd = 
           return json(res, 200, result);
         }
         catch (error) { return json(res, error.status ?? 500, { error: error.message }); }
+      }
+      const v2Tool = path.match(/^\/api\/v2\/tools\/([a-z_]{1,40})$/);
+      if (v2Tool) {
+        // Read-only V2 results (the MCP tool handlers). Nothing here starts, cancels or approves a run.
+        if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed.' });
+        if (!allowedOrigins.has(req.headers.origin) || req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 403, { error: 'Allowed-origin JSON request required.' });
+        if (!v2Manifest) return json(res, 404, { error: 'V2 results are off. Start the dashboard with OUTOFORDER_V2_MANIFEST set to your outoforder.v2.json.' });
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req) { size += chunk.length; if (size > 4096) return json(res, 413, { error: 'Request is too large.' }); chunks.push(chunk); }
+        let input;
+        try { input = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { return json(res, 400, { error: 'Invalid JSON.' }); }
+        v2 ??= openV2(resolve(v2Manifest), engineRoot);
+        let results;
+        try { results = await v2; } catch (error) { v2 = undefined; return json(res, 503, { error: `V2 results are unavailable: ${error.message} (V2 needs Node 24 and a built dist/).` }); }
+        const result = await results.call(v2Tool[1], input);
+        return json(res, result.ok ? 200 : result.error.code === 'not-found' ? 404 : 400, result);
       }
       if (req.method === 'POST' && path === '/api/scans') {
         if (!allowedOrigins.has(req.headers.origin) || req.headers['content-type']?.split(';')[0] !== 'application/json') return json(res, 403, { error: 'Allowed-origin JSON request required.' });
@@ -467,6 +486,7 @@ export function createBridge({ port = 5175, host = '127.0.0.1', frontend, cwd = 
   }), close: () => new Promise(resolve => {
     closing = true;
     if (activeChild) stopChild(activeChild);
+    void v2?.then(x => x.close(), () => undefined);
     server.closeAllConnections();
     server.close(resolve);
   }) };

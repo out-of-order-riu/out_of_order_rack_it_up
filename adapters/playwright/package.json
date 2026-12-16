@@ -1,0 +1,18 @@
+{
+  "name": "@outoforder/playwright",
+  "version": "0.1.0",
+  "description": "OutOfOrder V2 Playwright fixture: holds and reorders two declared reads inside a developer's own test",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }, "./package.json": "./package.json" },
+  "files": ["dist/index.js", "dist/index.d.ts"],
+  "engines": { "node": ">=20" },
+  "peerDependencies": { "@playwright/test": "1.65.2" },
+  "dependencies": { "zod": "^4.0.0" },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "node build.mjs",
+    "test": "playwright test local.spec.ts --workers=1"
+  }
+}

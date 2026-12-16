@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gradingVersion": 1,
+  "frozenAt": "2026-12-16T13:30:00Z",
+  "labels": [
+    { "caseId": "mealie-331-search", "family": "mealie", "expected": "positive", "assertion": "results-show-latest", "labeller": "person-b", "integrator": "person-a" },
+    { "caseId": "mealie-332-search", "family": "mealie", "expected": "negative", "counterpartOf": "mealie-331-search", "labeller": "person-b", "integrator": "person-a" },
+    { "caseId": "search-buggy", "family": "local-search", "expected": "positive", "assertion": "results-show-latest", "labeller": "person-b", "integrator": "person-a" },
+    { "caseId": "search-fixed", "family": "local-search", "expected": "negative", "counterpartOf": "search-buggy", "labeller": "person-b", "integrator": "person-a" },
+    { "caseId": "control-abort", "family": "local-search", "expected": "negative", "labeller": "person-b", "integrator": "person-a" },
+    { "caseId": "control-no-overlap", "family": "local-search", "expected": "negative", "labeller": "person-b", "integrator": "person-a" },
+    { "caseId": "control-impatient", "family": "local-search", "expected": "negative", "labeller": "person-b", "integrator": "person-a" },
+    { "caseId": "control-unnamed", "family": "local-search", "expected": "negative", "labeller": "person-b", "integrator": "person-a" }
+  ]
+}

@@ -1,0 +1,369 @@
+{
+  "schemaVersion": 1,
+  "project": "local-search",
+  "target": {
+    "origin": "http://127.0.0.1:19940"
+  },
+  "cases": [
+    {
+      "id": "search-buggy",
+      "test": {
+        "file": "search-pair.spec.ts",
+        "title": "buggy search shows the latest results"
+      },
+      "family": "read-pair-reorder",
+      "operations": [
+        {
+          "id": "search-apple",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "apple"
+          }
+        },
+        {
+          "id": "search-banana",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "banana"
+          }
+        }
+      ],
+      "pair": {
+        "earlier": "search-apple",
+        "later": "search-banana"
+      },
+      "assertions": [
+        "results-show-latest"
+      ],
+      "renderSignal": "later-rendered",
+      "fixture": {
+        "reset": [
+          "node",
+          "-e",
+          "0"
+        ],
+        "ready": [
+          "node",
+          "-e",
+          "console.log('local-search-1')"
+        ],
+        "cleanup": [
+          "node",
+          "-e",
+          "0"
+        ]
+      },
+      "timing": {
+        "attemptDeadlineMs": 60000,
+        "pendingTimeoutMs": 5000,
+        "releaseGapMs": 0
+      },
+      "budget": {
+        "controls": 3,
+        "confirmations": 3
+      }
+    },
+    {
+      "id": "search-fixed",
+      "test": {
+        "file": "search-pair.spec.ts",
+        "title": "fixed search shows the latest results"
+      },
+      "family": "read-pair-reorder",
+      "operations": [
+        {
+          "id": "search-apple",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "apple"
+          }
+        },
+        {
+          "id": "search-banana",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "banana"
+          }
+        }
+      ],
+      "pair": {
+        "earlier": "search-apple",
+        "later": "search-banana"
+      },
+      "assertions": [
+        "results-show-latest"
+      ],
+      "renderSignal": "later-rendered",
+      "fixture": {
+        "reset": [
+          "node",
+          "-e",
+          "0"
+        ],
+        "ready": [
+          "node",
+          "-e",
+          "console.log('local-search-1')"
+        ],
+        "cleanup": [
+          "node",
+          "-e",
+          "0"
+        ]
+      },
+      "timing": {
+        "attemptDeadlineMs": 60000,
+        "pendingTimeoutMs": 5000,
+        "releaseGapMs": 0
+      },
+      "budget": {
+        "controls": 3,
+        "confirmations": 3
+      }
+    },
+    {
+      "id": "control-abort",
+      "test": {
+        "file": "search-pair.spec.ts",
+        "title": "control: the app aborts the earlier search"
+      },
+      "family": "read-pair-reorder",
+      "operations": [
+        {
+          "id": "search-apple",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "apple"
+          }
+        },
+        {
+          "id": "search-banana",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "banana"
+          }
+        }
+      ],
+      "pair": {
+        "earlier": "search-apple",
+        "later": "search-banana"
+      },
+      "assertions": [
+        "results-show-latest"
+      ],
+      "renderSignal": "later-rendered",
+      "fixture": {
+        "reset": [
+          "node",
+          "-e",
+          "0"
+        ],
+        "ready": [
+          "node",
+          "-e",
+          "console.log('local-search-1')"
+        ],
+        "cleanup": [
+          "node",
+          "-e",
+          "0"
+        ]
+      },
+      "timing": {
+        "attemptDeadlineMs": 60000,
+        "pendingTimeoutMs": 5000,
+        "releaseGapMs": 0
+      },
+      "budget": {
+        "controls": 3,
+        "confirmations": 3
+      }
+    },
+    {
+      "id": "control-no-overlap",
+      "test": {
+        "file": "search-pair.spec.ts",
+        "title": "control: the test waits for the first result"
+      },
+      "family": "read-pair-reorder",
+      "operations": [
+        {
+          "id": "search-apple",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "apple"
+          }
+        },
+        {
+          "id": "search-banana",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "banana"
+          }
+        }
+      ],
+      "pair": {
+        "earlier": "search-apple",
+        "later": "search-banana"
+      },
+      "assertions": [
+        "results-show-latest"
+      ],
+      "renderSignal": "later-rendered",
+      "fixture": {
+        "reset": [
+          "node",
+          "-e",
+          "0"
+        ],
+        "ready": [
+          "node",
+          "-e",
+          "console.log('local-search-1')"
+        ],
+        "cleanup": [
+          "node",
+          "-e",
+          "0"
+        ]
+      },
+      "timing": {
+        "attemptDeadlineMs": 60000,
+        "pendingTimeoutMs": 5000,
+        "releaseGapMs": 0
+      },
+      "budget": {
+        "controls": 3,
+        "confirmations": 3
+      }
+    },
+    {
+      "id": "control-impatient",
+      "test": {
+        "file": "search-pair.spec.ts",
+        "title": "control: the page gives up on slow replies"
+      },
+      "family": "read-pair-reorder",
+      "operations": [
+        {
+          "id": "search-apple",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "apple"
+          }
+        },
+        {
+          "id": "search-banana",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "banana"
+          }
+        }
+      ],
+      "pair": {
+        "earlier": "search-apple",
+        "later": "search-banana"
+      },
+      "assertions": [
+        "results-show-latest"
+      ],
+      "renderSignal": "later-rendered",
+      "fixture": {
+        "reset": [
+          "node",
+          "-e",
+          "0"
+        ],
+        "ready": [
+          "node",
+          "-e",
+          "console.log('local-search-1')"
+        ],
+        "cleanup": [
+          "node",
+          "-e",
+          "0"
+        ]
+      },
+      "timing": {
+        "attemptDeadlineMs": 60000,
+        "pendingTimeoutMs": 5000,
+        "releaseGapMs": 0
+      },
+      "budget": {
+        "controls": 3,
+        "confirmations": 3
+      }
+    },
+    {
+      "id": "control-unnamed",
+      "test": {
+        "file": "search-pair.spec.ts",
+        "title": "control: stale result checked outside the named step"
+      },
+      "family": "read-pair-reorder",
+      "operations": [
+        {
+          "id": "search-apple",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "apple"
+          }
+        },
+        {
+          "id": "search-banana",
+          "method": "GET",
+          "path": "/api/search",
+          "query": {
+            "q": "banana"
+          }
+        }
+      ],
+      "pair": {
+        "earlier": "search-apple",
+        "later": "search-banana"
+      },
+      "assertions": [
+        "results-show-latest"
+      ],
+      "renderSignal": "later-rendered",
+      "fixture": {
+        "reset": [
+          "node",
+          "-e",
+          "0"
+        ],
+        "ready": [
+          "node",
+          "-e",
+          "console.log('local-search-1')"
+        ],
+        "cleanup": [
+          "node",
+          "-e",
+          "0"
+        ]
+      },
+      "timing": {
+        "attemptDeadlineMs": 60000,
+        "pendingTimeoutMs": 5000,
+        "releaseGapMs": 0
+      },
+      "budget": {
+        "controls": 3,
+        "confirmations": 3
+      }
+    }
+  ]
+}

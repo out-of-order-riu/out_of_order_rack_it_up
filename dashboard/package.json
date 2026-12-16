@@ -9,7 +9,7 @@
     "bridge": "node server/bridge.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5174 --strictPort",
-    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test test/report.test.mjs test/bridge.test.mjs test/export.test.mjs test/agent-export.test.mjs test/ai.test.mjs test/adaption.test.mjs",
+    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test test/report.test.mjs test/bridge.test.mjs test/export.test.mjs test/agent-export.test.mjs test/ai.test.mjs test/adaption.test.mjs test/v2-bridge.test.mjs",
     "test:browser": "node --test test/browser.test.mjs"
   },
   "dependencies": {

@@ -1,0 +1,15 @@
+{
+  "id": "mealie-search",
+  "test": { "file": "adapters/playwright/mealie.spec.ts", "title": "search dialog shows the latest query" },
+  "family": "read-pair-reorder",
+  "operations": [
+    { "id": "search-a", "method": "GET", "path": "/api/recipes", "query": { "search": "apple" } },
+    { "id": "search-b", "method": "GET", "path": "/api/recipes", "query": { "search": "banana" } }
+  ],
+  "pair": { "earlier": "search-a", "later": "search-b" },
+  "assertions": ["results-show-latest"],
+  "session": { "loginPath": "/login" },
+  "fixture": { "reset": ["docker", "restart"], "ready": ["curl"], "cleanup": ["none"] },
+  "timing": { "attemptDeadlineMs": 120000, "pendingTimeoutMs": 5000, "releaseGapMs": 0 },
+  "budget": { "controls": 3, "confirmations": 3 }
+}

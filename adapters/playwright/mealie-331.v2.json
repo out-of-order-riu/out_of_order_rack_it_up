@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "project": "mealie-331",
+  "target": {
+    "origin": "http://127.0.0.1:19931"
+  },
+  "cases": [
+    {
+      "id": "mealie-331-search",
+      "test": {
+        "file": "mealie.spec.ts",
+        "title": "search dialog shows the latest query"
+      },
+      "family": "read-pair-reorder",
+      "operations": [
+        {
+          "id": "search-a",
+          "method": "GET",
+          "path": "/api/recipes",
+          "query": {
+            "search": "apple"
+          }
+        },
+        {
+          "id": "search-b",
+          "method": "GET",
+          "path": "/api/recipes",
+          "query": {
+            "search": "banana"
+          }
+        }
+      ],
+      "pair": {
+        "earlier": "search-a",
+        "later": "search-b"
+      },
+      "assertions": [
+        "results-show-latest"
+      ],
+      "renderSignal": "later-rendered",
+      "session": {
+        "loginPath": "/login"
+      },
+      "fixture": {
+        "reset": [
+          "node",
+          "fixtures/mealie.mjs",
+          "reset",
+          "19931",
+          "v3.31.0"
+        ],
+        "ready": [
+          "node",
+          "fixtures/mealie.mjs",
+          "ready",
+          "19931",
+          "v3.31.0"
+        ],
+        "cleanup": [
+          "node",
+          "fixtures/mealie.mjs",
+          "cleanup",
+          "19931",
+          "v3.31.0"
+        ],
+        "revision": "mealie-v3.31.0-seed-1"
+      },
+      "timing": {
+        "attemptDeadlineMs": 180000,
+        "pendingTimeoutMs": 10000,
+        "releaseGapMs": 0
+      },
+      "budget": {
+        "controls": 3,
+        "confirmations": 3
+      }
+    }
+  ]
+}

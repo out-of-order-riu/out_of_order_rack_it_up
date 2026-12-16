@@ -210,3 +210,10 @@ pre { margin: .4rem 0 0; white-space: pre-wrap; background: #101214; border: 1px
 .review fieldset { border: 0; padding: 0; margin: 1rem 0; min-width: 0; }
 .review input[type=text] { display: block; width: 100%; margin-top: .4rem; padding: .6rem; }
 .review button { margin-top: 1rem; }
+
+/* V2 results */
+.v2-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .35rem; }
+.v2-list button { background: transparent; border: 1px solid var(--line); color: inherit; padding: .4rem .6rem; text-align: left; width: 100%; cursor: pointer; font: inherit; }
+.v2-list button[aria-pressed=true] { border-color: var(--accent); }
+.v2-table { border-collapse: collapse; margin: .75rem 0; }
+.v2-table th, .v2-table td { border: 1px solid var(--line); padding: .25rem .6rem; text-align: left; }
