@@ -1,0 +1,552 @@
+{
+  "revision": "402b2858b96aaa4c39863e2fa1fa03ebb5bddfb4",
+  "date": "2026-12-16",
+  "environment": "Windows 10.0.26300 Node 26.13.1 Chromium 159.0.8154.6 Playwright 1.65.2",
+  "limitations": "Calibration only. Timings shared within each suite. Paper counts are findings per run budget, not detection rates.",
+  "racebench": {
+    "maxReorderExperiments": 6,
+    "maxTotalExperiments": 120,
+    "expectedInconclusiveScenarios": 3,
+    "rows": [
+      {
+        "track": "invariant-assisted",
+        "strategy": "random",
+        "seed": 1337,
+        "confirmed": 18,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 1,
+        "extraFindings": 0,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 453,
+        "misses": [
+          "ten-overlapping-one-conflict"
+        ],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "invariant-assisted",
+        "strategy": "random",
+        "seed": 2025,
+        "confirmed": 16,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 3,
+        "extraFindings": 0,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 283,
+        "misses": [
+          "multi-inversion-race",
+          "harmless-then-meaningful-divergence",
+          "misleading-risk-signals"
+        ],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "invariant-assisted",
+        "strategy": "random",
+        "seed": 9001,
+        "confirmed": 19,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 0,
+        "extraFindings": 0,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 262,
+        "misses": [],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "invariant-assisted",
+        "strategy": "pairwise",
+        "seed": 1337,
+        "confirmed": 14,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 5,
+        "extraFindings": 0,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 200,
+        "misses": [
+          "ten-overlapping-one-conflict",
+          "twenty-requests-background-traffic",
+          "multi-inversion-race",
+          "harmless-then-meaningful-divergence",
+          "multi-request-background-noise-race"
+        ],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "invariant-assisted",
+        "strategy": "risk-guided",
+        "seed": 1337,
+        "confirmed": 19,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 0,
+        "extraFindings": 1,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 236,
+        "misses": [],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "invariant-assisted",
+        "strategy": "adaptive",
+        "seed": 1337,
+        "confirmed": 19,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 0,
+        "extraFindings": 1,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 306,
+        "misses": [],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "unassisted-black-box",
+        "strategy": "random",
+        "seed": 1337,
+        "confirmed": 4,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 15,
+        "extraFindings": 0,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 201,
+        "misses": [
+          "stale-search-responses",
+          "stale-product-selection",
+          "stale-pricing-information",
+          "incorrect-outbound-payload-race",
+          "duplicate-persisted-checkout",
+          "incorrect-customer-identifier",
+          "incorrect-selected-appointment-date",
+          "ten-overlapping-one-conflict",
+          "twenty-requests-background-traffic",
+          "multiple-independent-races",
+          "multi-inversion-race",
+          "harmless-then-meaningful-divergence",
+          "misleading-risk-signals",
+          "dependency-constrained-multi-race",
+          "multi-request-background-noise-race"
+        ],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "unassisted-black-box",
+        "strategy": "random",
+        "seed": 2025,
+        "confirmed": 4,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 15,
+        "extraFindings": 0,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 191,
+        "misses": [
+          "stale-search-responses",
+          "stale-product-selection",
+          "stale-pricing-information",
+          "incorrect-outbound-payload-race",
+          "duplicate-persisted-checkout",
+          "incorrect-customer-identifier",
+          "incorrect-selected-appointment-date",
+          "ten-overlapping-one-conflict",
+          "twenty-requests-background-traffic",
+          "multiple-independent-races",
+          "multi-inversion-race",
+          "harmless-then-meaningful-divergence",
+          "misleading-risk-signals",
+          "dependency-constrained-multi-race",
+          "multi-request-background-noise-race"
+        ],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "unassisted-black-box",
+        "strategy": "random",
+        "seed": 9001,
+        "confirmed": 4,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 15,
+        "extraFindings": 0,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 201,
+        "misses": [
+          "stale-search-responses",
+          "stale-product-selection",
+          "stale-pricing-information",
+          "incorrect-outbound-payload-race",
+          "duplicate-persisted-checkout",
+          "incorrect-customer-identifier",
+          "incorrect-selected-appointment-date",
+          "ten-overlapping-one-conflict",
+          "twenty-requests-background-traffic",
+          "multiple-independent-races",
+          "multi-inversion-race",
+          "harmless-then-meaningful-divergence",
+          "misleading-risk-signals",
+          "dependency-constrained-multi-race",
+          "multi-request-background-noise-race"
+        ],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "unassisted-black-box",
+        "strategy": "pairwise",
+        "seed": 1337,
+        "confirmed": 4,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 15,
+        "extraFindings": 0,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 175,
+        "misses": [
+          "stale-search-responses",
+          "stale-product-selection",
+          "stale-pricing-information",
+          "incorrect-outbound-payload-race",
+          "duplicate-persisted-checkout",
+          "incorrect-customer-identifier",
+          "incorrect-selected-appointment-date",
+          "ten-overlapping-one-conflict",
+          "twenty-requests-background-traffic",
+          "multiple-independent-races",
+          "multi-inversion-race",
+          "harmless-then-meaningful-divergence",
+          "misleading-risk-signals",
+          "dependency-constrained-multi-race",
+          "multi-request-background-noise-race"
+        ],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "unassisted-black-box",
+        "strategy": "risk-guided",
+        "seed": 1337,
+        "confirmed": 4,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 15,
+        "extraFindings": 0,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 197,
+        "misses": [
+          "stale-search-responses",
+          "stale-product-selection",
+          "stale-pricing-information",
+          "incorrect-outbound-payload-race",
+          "duplicate-persisted-checkout",
+          "incorrect-customer-identifier",
+          "incorrect-selected-appointment-date",
+          "ten-overlapping-one-conflict",
+          "twenty-requests-background-traffic",
+          "multiple-independent-races",
+          "multi-inversion-race",
+          "harmless-then-meaningful-divergence",
+          "misleading-risk-signals",
+          "dependency-constrained-multi-race",
+          "multi-request-background-noise-race"
+        ],
+        "unexpected": "intermittent-failure"
+      },
+      {
+        "track": "unassisted-black-box",
+        "strategy": "adaptive",
+        "seed": 1337,
+        "confirmed": 4,
+        "bugs": 19,
+        "falseConfirmations": 0,
+        "noBug": 11,
+        "missed": 15,
+        "extraFindings": 0,
+        "inconclusiveExperiments": 12,
+        "elapsedMs": 259,
+        "misses": [
+          "stale-search-responses",
+          "stale-product-selection",
+          "stale-pricing-information",
+          "incorrect-outbound-payload-race",
+          "duplicate-persisted-checkout",
+          "incorrect-customer-identifier",
+          "incorrect-selected-appointment-date",
+          "ten-overlapping-one-conflict",
+          "twenty-requests-background-traffic",
+          "multiple-independent-races",
+          "multi-inversion-race",
+          "harmless-then-meaningful-divergence",
+          "misleading-risk-signals",
+          "dependency-constrained-multi-race",
+          "multi-request-background-noise-race"
+        ],
+        "unexpected": "intermittent-failure"
+      }
+    ]
+  },
+  "paperAndGrain": {
+    "configuration": "c6 paired bundled fixtures, counts [confirmed, runs]",
+    "pairs": [
+      {
+        "fixture": "search",
+        "buggy": [
+          2,
+          17
+        ],
+        "fixed": [
+          0,
+          11
+        ],
+        "ms": 55184
+      },
+      {
+        "fixture": "checkout",
+        "buggy": [
+          1,
+          17
+        ],
+        "fixed": [
+          0,
+          14
+        ],
+        "ms": 37411
+      },
+      {
+        "fixture": "history per vanilla and React",
+        "buggy": [
+          3,
+          19
+        ],
+        "fixed": [
+          0,
+          10
+        ],
+        "ms": 69147
+      }
+    ],
+    "exports": {
+      "buggyFailed": 4,
+      "patchedPassed": 4,
+      "total": 4,
+      "ms": 27522
+    },
+    "presetBaseline": "locator timeout before evaluation"
+  },
+  "v2": {
+    "labelDigest": "3958aeda2bd5e6dc03ca8af023e8279f48dcbe5e67be0ae81f5592a407e3cd0a",
+    "gradingVersion": 1,
+    "localMs": 106387,
+    "mealiePairMs": 384731,
+    "metrics": {
+      "endToEndRecall": {
+        "num": 2,
+        "den": 2,
+        "value": 1,
+        "wilson95": [
+          0.34238022395464934,
+          1
+        ]
+      },
+      "conditionalRecall": {
+        "num": 2,
+        "den": 2,
+        "value": 1,
+        "wilson95": [
+          0.34238022395464934,
+          1
+        ]
+      },
+      "falseConfirmationRate": {
+        "num": 0,
+        "den": 4,
+        "value": 0,
+        "wilson95": [
+          0,
+          0.4898908403969213
+        ]
+      },
+      "zeroFalseConfirmationUpperBound": 0.5271291954984121,
+      "precision": {
+        "num": 2,
+        "den": 2,
+        "value": 1,
+        "wilson95": [
+          0.34238022395464934,
+          1
+        ]
+      },
+      "fixedCounterparts": {
+        "num": 2,
+        "den": 2,
+        "value": 1,
+        "wilson95": [
+          0.34238022395464934,
+          1
+        ]
+      },
+      "inconclusiveRate": {
+        "num": 1,
+        "den": 8,
+        "value": 0.125,
+        "wilson95": [
+          0.022417491199971912,
+          0.47088818505608376
+        ]
+      },
+      "suspectedAlerts": 2,
+      "familyCapBreaches": [
+        {
+          "cohort": "positive",
+          "family": "mealie",
+          "share": 0.5
+        },
+        {
+          "cohort": "positive",
+          "family": "local-search",
+          "share": 0.5
+        },
+        {
+          "cohort": "negative",
+          "family": "local-search",
+          "share": 0.8333333333333334
+        }
+      ]
+    },
+    "rows": [
+      {
+        "caseId": "mealie-331-search",
+        "labelFamily": "mealie",
+        "expectedLabel": "positive",
+        "disposition": "confirmed",
+        "code": null,
+        "outcome": "true-confirmed",
+        "attemptsRun": 12,
+        "attemptsValid": 12,
+        "sham": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        }
+      },
+      {
+        "caseId": "mealie-332-search",
+        "labelFamily": "mealie",
+        "expectedLabel": "negative",
+        "disposition": "no-violation-observed",
+        "code": null,
+        "outcome": "clean",
+        "attemptsRun": 11,
+        "attemptsValid": 11,
+        "sham": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        }
+      },
+      {
+        "caseId": "search-buggy",
+        "labelFamily": "local-search",
+        "expectedLabel": "positive",
+        "disposition": "confirmed",
+        "code": null,
+        "outcome": "true-confirmed",
+        "attemptsRun": 12,
+        "attemptsValid": 12,
+        "sham": {
+          "run": 1,
+          "valid": 1,
+          "violated": 0
+        }
+      },
+      {
+        "caseId": "search-fixed",
+        "labelFamily": "local-search",
+        "expectedLabel": "negative",
+        "disposition": "no-violation-observed",
+        "code": null,
+        "outcome": "clean",
+        "attemptsRun": 5,
+        "attemptsValid": 5,
+        "sham": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        }
+      },
+      {
+        "caseId": "control-abort",
+        "labelFamily": "local-search",
+        "expectedLabel": "negative",
+        "disposition": "inapplicable",
+        "code": "EARLIER_CANCELLED_BY_APP",
+        "outcome": "abstained",
+        "attemptsRun": 2,
+        "attemptsValid": 1,
+        "sham": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        }
+      },
+      {
+        "caseId": "control-no-overlap",
+        "labelFamily": "local-search",
+        "expectedLabel": "negative",
+        "disposition": "inconclusive",
+        "code": "NO_OVERLAP",
+        "outcome": "abstained",
+        "attemptsRun": 2,
+        "attemptsValid": 1,
+        "sham": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        }
+      },
+      {
+        "caseId": "control-impatient",
+        "labelFamily": "local-search",
+        "expectedLabel": "negative",
+        "disposition": "timing-sensitive",
+        "code": null,
+        "outcome": "alert",
+        "attemptsRun": 6,
+        "attemptsValid": 6,
+        "sham": {
+          "run": 1,
+          "valid": 1,
+          "violated": 1
+        }
+      },
+      {
+        "caseId": "control-unnamed",
+        "labelFamily": "local-search",
+        "expectedLabel": "negative",
+        "disposition": "suspected",
+        "code": null,
+        "outcome": "alert",
+        "attemptsRun": 5,
+        "attemptsValid": 5,
+        "sham": {
+          "run": 0,
+          "valid": 0,
+          "violated": 0
+        }
+      }
+    ]
+  }
+}
