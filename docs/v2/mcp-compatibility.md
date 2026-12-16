@@ -2,7 +2,7 @@
 
 ## Combined semifinal package · 17 December 2026
 
-The local integration combines the existing semifinal dashboard with PR #12 at `a88dcbea`. This is a private npm build of 1.0.0. The registry package with the same version predates the work. Windows 11 build 26300, Node 26.13.1 and npm 11.20.0. Tested tarball SHA-512 `74fccbe31f6dec339453153efca46fd1ac719a1446ce2cf4118094075a18dbb2ccd5d021c3d1a0e750d11e6a72804786547694f7c4a5f3f86022edf69a5c2303`.
+The local integration combines the existing semifinal dashboard with PR #12 at `a88dcbea`. This is a private npm build of 1.0.0. The registry package with the same version predates the work. Windows 11 build 26300, Node 26.13.1 and npm 11.20.0. Tested tarball SHA-512 `88afdd2c07475e36051bd182866aed3b478e4a15bcfb247a837fdb3336bfa27c6a1fbf67eb631f6b3ca2da754b55dd87aaee98e38a1e3bcb5de9b5e4ad027f71`.
 
 | Client | Combined package | Still unverified |
 |---|---|---|
@@ -39,7 +39,7 @@ Windows 11 NT `10.0.26300`, Node `24.14.0`, npm `11.9.0` and a locally built `ou
 | Claude Code | 2.1.349 | Unreported by `mcp list` | Connected twice using a temporary profile. The profile reported signed out, so in-session tool calls and cancellation remain unverified. |
 | Google Antigravity CLI | 1.5.32 | Unreported by headless CLI or ACP | Discovered all nine tools, completed project, history, coverage, evidence and comparison reads in two separate headless processes, and reported the missing-job denial. ACP cancelled a pending live read and read the same job again with its lease intact. The desktop App 2.1.4.0 remains untested. |
 
-The client matrix covers Windows on the versions above. Linux and macOS G6 client combinations remain untested. **G6 remains blocked** on consistent Codex shutdown and cancellation evidence, authenticated Claude Code workflow verification, and G5. The G5 package smoke passed locally on Windows and Debian Linux. **G5 remains blocked** on hosted results for Windows, macOS and Linux, including native macOS packaging and lifecycle evidence. [Distribution runbook](../distribution.md)
+The client matrix covers Windows on the versions above. Linux and macOS G6 client combinations remain untested. **G6 remains blocked** on consistent Codex shutdown and cancellation evidence, authenticated Claude Code workflow verification, and G5. The G5 package smoke passed locally on Windows and Debian Linux. **G5 remains open.** On [PR #12](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/49894879191) Ubuntu packaging passed, Windows compared a short path with its long equivalent, macOS was cancelled and the fixture job measured a 999 ms probe against a 1000 ms minimum. The integration resolves both Windows paths and waits for the measured probe deadline unless cancelled. Hosted checks on the combined revision are pending. [Distribution runbook](../distribution.md)
 
 ## Rerun the packaged check
 

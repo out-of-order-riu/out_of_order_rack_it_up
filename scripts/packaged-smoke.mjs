@@ -90,8 +90,10 @@ async function withDashboard(entry, cwd, env, check) {
 
 async function checkInstalled(dir, version) {
   const require = createRequire(join(dir, 'package.json'));
-  const installed = require.resolve('outoforder/package.json');
-  assert.equal(installed, await realpath(join(dir, 'node_modules', 'outoforder', 'package.json')));
+  // Windows runners may expose TEMP through an 8.3 alias. Compare physical
+  // locations and still require the package to live inside this installation.
+  const installed = await realpath(require.resolve('outoforder/package.json'));
+  assert.equal(installed, join(await realpath(dir), 'node_modules', 'outoforder', 'package.json'));
   const pkg = require(installed);
   version ??= pkg.version;
   const entry = resolve(dirname(installed), pkg.bin.outoforder);
