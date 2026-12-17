@@ -106,7 +106,7 @@ export const V2_DISPOSITION_INFO: Record<
     label: 'Inconclusive (abstained)',
     tone: 'neutral',
     summary:
-      'Abstained before evaluation because required experimental conditions (such as in-flight request overlap) were not met.',
+      'Abstained before evaluation because a required condition was not met. The recorded stop code says which one.',
   },
 };
 
@@ -115,6 +115,8 @@ const STOP_EXPLANATIONS: Record<string, string> = {
     'The application cancelled or aborted the earlier request itself (for example via AbortController), so the target race cannot occur.',
   NO_OVERLAP:
     'Requests did not overlap in flight during baseline control attempts, preventing an ordering comparison.',
+  TARGET_NOT_AUTHORIZED:
+    'No valid local approval for this exact plan and loopback target, so nothing ran. Approve the case in a terminal with outoforder test approve.',
 };
 
 export function describeStopCode(code: string | null): string | null {
@@ -143,14 +145,15 @@ export function formatEvaluatedDenominator(stages: Record<string, number>) {
     return {
       available: false,
       headline: 'Evaluated denominator unavailable (0 requested)',
-      missingText: 'missing unavailable',
+      missingText: 'not-evaluated count unavailable',
     };
   }
-  const missing = Math.max(0, requested - evaluated);
+  // Abstentions (inapplicable, inconclusive) have verdicts; they are not missing, only not evaluated.
+  const notEvaluated = Math.max(0, requested - evaluated);
   return {
     available: true,
     headline: `${evaluated} of ${requested} evaluated`,
-    missingText: `${missing} missing`,
+    missingText: `${notEvaluated} not evaluated`,
   };
 }
 
