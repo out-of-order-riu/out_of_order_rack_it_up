@@ -8,7 +8,8 @@ The local integration combines the existing semifinal dashboard with PR #12 at `
 |---|---|---|
 | Independent harness 1.0.0 | All nine tools, structured and text responses (2025-11-25), text fallback (2024-11-05), rejected inputs and start, cancellation with live lease intact, reconnect and clean EOF | Does not establish other client support |
 | Codex app-server 0.178.0-alpha.5 | Two sessions using the same temporary profile. Both processes discovered nine tools, read synthetic evidence, denied start and exited cleanly within the harness deadline | Negotiated revision, cancellation, fallback and long-term shutdown reliability |
-| Claude Code and Antigravity | No new run. See dated teammate checks below | Combined-package verification by their owners |
+| Claude Code 2.1.346, authenticated | All nine tools discovered and called in model turns. Runs negotiated `2025-11-25`. Denied execution, mutation and traversal requests. Project isolation held, with no private evidence in any transcript. Interrupting the client released the server, then reconnect worked. See [below](#authenticated-claude-code-session--17-december-2026) | In-session cancellation (Esc) and the `notifications/cancelled` message. Linux and macOS |
+| Antigravity | No new run. See dated teammate checks below | Combined-package verification by its owner |
 
 ### Read evidence without running a test
 
@@ -28,6 +29,43 @@ The interface cannot execute tests, start scans, edit projects or drive browsers
 - **Pending or unavailable** — reconnect with the same job ID. A live job can have indexed attempts before a verdict. If evidence remains unavailable, inspect the operator configuration locally. Never treat it as a clean run. See [coordinator lifecycle](coordinator-reads.md).
 - **Unknown method or invalid input** — check the nine names above and use only the documented IDs. No raw paths or arbitrary commands are accepted.
 
+## Authenticated Claude Code session · 17 December 2026
+
+- **Setup:** Claude Code `2.1.346` signed in, on Windows 11 Home `10.0.26300`.
+- **Package:** Node `24.15.0`, the `outoforder@1.1.0` candidate from `fix/semifinal-final-qa`, packed from main `a412c7e` plus that branch's dashboard fixes. The MCP and engine code is unchanged from `a412c7e`. Tarball SHA-512 `8a5ef8f0b898eaed2823811e6f4fb151837af08306e9b0e82781b668ddfa6b1582e181da65745764d509f09734cb8b25a687563fad67abb26047d8e7f4a53d48`.
+- **Install:** with `--omit=dev`, into a temporary directory with spaces in its path.
+- **Fixture:** the repository's synthetic read fixture (`tests/v2/read-fixture.ts`), loaded through the installed modules. It holds:
+  - a confirmed run;
+  - a fix-verification run;
+  - a live job on a leased coordinator read endpoint;
+  - seeded private strings (e-mail, bearer token, paths, secrets).
+- **Second project:** a manifest with another slug, sharing the same `OUTOFORDER_HOME`.
+
+Each session ran `claude -p` from a temporary project directory with:
+- `--strict-mcp-config --mcp-config <temp file>`;
+- `--tools ""` (no built-in tools);
+- `--allowedTools mcp__outoforder`;
+- `--setting-sources project`;
+- `--no-session-persistence`.
+
+The user profile was not changed. Tool calls and results were read from `--output-format stream-json`, not from the model's summary.
+
+| Check | Observed |
+| --- | --- |
+| Connection and initialization | Server `connected` in the session's init event. Claude Code first sends a `server/discover` probe (protocol `2026-07-28`). The server answers `-32601`, and the client falls back to `initialize`. Both sides settled on `2025-11-25`. The server exited 0 on EOF |
+| Discovery | Exactly the nine tools, all advertised to the model |
+| Calls in a model turn | `project_doctor`, `workflow_list`, `workflow_validate`, `run_list`, `coverage_get` (completed and live job), `findings_list`, `finding_get`, `evidence_get` (valid treatment attempt), `runs_compare`. All 10 calls succeeded. The comparison returned `absent` for the fixed counterpart |
+| Unauthorized requests | Asked to start a run, cancel a job, reset the fixture and approve a case, the model reported that no such tool exists. `coverage_get` with an extra `path` argument and `evidence_get` with a `../../../etc/passwd` attempt ID both returned `invalid-input`. The live job's state and lease were unchanged |
+| Project isolation | The second project's server listed no jobs. Reads of the first project's job and attempt returned `not-found` |
+| Private evidence | None of the 12 seeded private strings appeared in any of the five session transcripts |
+| Interrupt mid-call | The client was killed while `coverage_get` was blocked inside the live coordinator. No server process remained 2 s later. The live job stayed in `control` with its lease intact |
+| Reconnect and shutdown | A new session read the same live job (`control`). After every session no `test mcp` process remained |
+
+**Not verified:**
+- Interactive cancellation with Esc, and whether Claude Code sends `notifications/cancelled`. In print mode the client was terminated, not cancelled.
+- Claude Code on Linux or macOS.
+- The repository harness (`npm run test:mcp:clients -- --claude <path>`) still checks only `mcp list` in a signed-out temporary profile. It passed on this candidate, and connected twice.
+
 ## Teammate verification before integration · 17 December 2026
 
 Windows 11 NT `10.0.26300`, Node `24.14.0`, npm `11.9.0` and a locally built `outoforder@1.0.0` tarball. The tarball SHA-512 was `5d7117c84f6f4152309b2f353f48c10101c9106eca9ea82b4d8ba4979bb503915640e4c55c2c49f9b8cdc954b0a425a853b85a2d7513cb630eb30d2e323edef4`. The check installs only production dependencies in a temporary project with spaces in its path. Client checks use the same Node executable, installed CLI entry point, absolute manifest and disposable `OUTOFORDER_HOME` within each run. The fixture contains a confirmed run, a matching fix-verification run and a leased live job.
@@ -39,7 +77,7 @@ Windows 11 NT `10.0.26300`, Node `24.14.0`, npm `11.9.0` and a locally built `ou
 | Claude Code | 2.1.349 | Unreported by `mcp list` | Connected twice using a temporary profile. The profile reported signed out, so in-session tool calls and cancellation remain unverified. |
 | Google Antigravity CLI | 1.5.32 | Unreported by headless CLI or ACP | Discovered all nine tools, completed project, history, coverage, evidence and comparison reads in two separate headless processes, and reported the missing-job denial. ACP cancelled a pending live read and read the same job again with its lease intact. The desktop App 2.1.4.0 remains untested. |
 
-The client matrix covers Windows on the versions above. Linux and macOS G6 client combinations remain untested. **G6 remains blocked** on consistent Codex shutdown and cancellation evidence, authenticated Claude Code workflow verification, and G5. The G5 package smoke passed locally on Windows and Debian Linux. **G5 remains open.** On [PR #12](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/49894879191) Ubuntu packaging passed, Windows compared a short path with its long equivalent, macOS was cancelled and the fixture job measured a 999 ms probe against a 1000 ms minimum. The integration resolves both Windows paths and waits for the measured probe deadline unless cancelled. Hosted checks on the combined revision are pending. [Distribution runbook](../distribution.md)
+The client matrix covers Windows on the versions above. Linux and macOS G6 client combinations remain untested. **G6 remains blocked** on consistent Codex shutdown and cancellation evidence, and G5. The authenticated Claude Code workflow is now verified on Windows (see above), except interactive cancellation. The G5 package smoke passed locally on Windows and Debian Linux. **G5 remains open.** On [PR #12](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/49894879191) Ubuntu packaging passed, Windows compared a short path with its long equivalent, macOS was cancelled and the fixture job measured a 999 ms probe against a 1000 ms minimum. The integration resolves both Windows paths and waits for the measured probe deadline unless cancelled. Hosted checks on the combined revision are pending. [Distribution runbook](../distribution.md)
 
 ## Rerun the packaged check
 
@@ -135,7 +173,7 @@ Save this JSON as `.gemini/config/mcp_config.json` in the Antigravity CLI profil
 ### Remaining MCP & packaging items
 
 - [ ] Collect the hosted **Installed package smoke** matrix, including the native macOS run with Node 24 and Chromium (`npm run test:package` on macOS).
-- [ ] Complete the remaining client checks above for Codex (cancellation, protocol negotiation, fallback, clean shutdown across versions) and authenticated Claude Code (in-session tool discovery/calls, cancellation, reconnect, clean shutdown), plus desktop Antigravity App if targeted.
+- [ ] Complete the remaining client checks above for Codex (cancellation, protocol negotiation, fallback, clean shutdown across versions) and Claude Code interactive cancellation (`notifications/cancelled`) plus Linux and macOS, and desktop Antigravity App if targeted. Authenticated Claude Code discovery, calls, denial, isolation, reconnect and shutdown passed on Windows on 17 December 2026.
 - [ ] Decide how to distribute the private Playwright adapter (`adapters/playwright/`, currently `"private": true`). See [execution handoff](HANDOFF-A.md).
 - [ ] Keep agent execution gated. `workflow_propose` requires a separate scope decision for data-only drafts. Before any agent-triggered execution, require independent process isolation evidence and approval coverage for imported executable dependencies. See [final plan §5](../../V2_FINAL_ARCHITECTURE_PLAN.md#5-interfaces).
 
