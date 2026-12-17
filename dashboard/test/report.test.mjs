@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { normalizeReport, openReport } from '../src/features/report/report.ts';
 import { scoreSeverity } from '../src/features/report/severity.ts';
 import { deliveryTime, eventState, inversions, shortRequest } from '../src/features/report/timeline.ts';
+import { describeDisposition, describeStopCode, formatEvaluatedDenominator } from '../src/components/v2Model.ts';
 import { confirmed, suspected, unknown, empty, malformed, scope, explore, fullReport } from './fixtures.mjs';
 
 const json = (value, name = 'report.json') => ({ name, value });
@@ -260,4 +261,17 @@ test('page assertions cannot import as reliability or lose required secondary ev
   assert.throws(()=>normalize({...report,workflow:{...workflow,reliability:{}}}));
   check.matchedAdditional = false;
   assert.throws(()=>normalize(report));
+});
+
+test('V2 denominator calls abstentions not evaluated, never missing', () => {
+  const text = formatEvaluatedDenominator({ requested: 6, evaluated: 4 });
+  assert.equal(text.headline, '4 of 6 evaluated');
+  assert.equal(text.missingText, '2 not evaluated');
+  assert.equal(formatEvaluatedDenominator({ requested: 0 }).available, false);
+});
+
+test('V2 abstention text names the recorded cause, not always overlap', () => {
+  assert.doesNotMatch(describeDisposition('inconclusive').summary, /overlap/);
+  assert.match(describeStopCode('TARGET_NOT_AUTHORIZED'), /outoforder test approve/);
+  assert.match(describeStopCode('NO_OVERLAP'), /overlap/);
 });
