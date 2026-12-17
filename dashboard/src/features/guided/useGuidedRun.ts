@@ -29,6 +29,7 @@ export function useGuidedRun(onReport: (report: Report) => void) {
     if (active.current) return;
     active.current = true;
     setSession({ state: 'queued', diagnostics: '', error: '', scanning: true });
+    let accepted = false;
     try {
       const started = await fetch('/api/guided-runs', {
         method: 'POST',
@@ -37,6 +38,7 @@ export function useGuidedRun(onReport: (report: Report) => void) {
       });
       const initialJob = await started.json();
       if (!started.ok) throw new Error(initialJob.error || 'Could not start guided QA.');
+      accepted = true;
       const id = initialJob.id as string;
       setSession(previous => ({ ...previous, state: initialJob.state || 'queued' }));
       for (;;) {
@@ -65,7 +67,9 @@ export function useGuidedRun(onReport: (report: Report) => void) {
         break;
       }
     } catch (cause) {
-      setSession(previous => ({ ...previous, error: cause instanceof Error ? cause.message : 'Guided QA failed.' }));
+      // Never leave an optimistic queued/running label beside the error.
+      setSession(previous => ({ ...previous, error: cause instanceof Error ? cause.message : 'Guided QA failed.',
+        state: previous.state === 'queued' || previous.state === 'running' ? (accepted ? 'failed' : 'not started') : previous.state }));
     } finally {
       active.current = false;
       setSession(previous => ({ ...previous, scanning: false }));

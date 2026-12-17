@@ -335,6 +335,18 @@ test('partial coverage and inconclusive experiments are shown beside an empty fi
   });
 });
 
+test('a refused scan start reads as not started, never as queued', async () => {
+  await withPage(async page => {
+    await page.route('**/api/scans', route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'A scan is already running.' }) }));
+    await page.getByRole('checkbox', { name: /authorized to scan/i }).check();
+    await page.getByRole('button', { name: 'Run Scan' }).click();
+    await page.getByRole('alert').filter({ hasText: 'A scan is already running.' }).waitFor();
+    assert.equal(await page.getByText('Scan status: not started.').isVisible(), true);
+    assert.equal(await page.getByText('Scan status: queued.').count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Run Scan' }).isEnabled(), true);
+  });
+});
+
 test('runs a guided preset with understandable validation and renders its report', async () => {
   await withPage(async page => {
     const check = { reason: 'observed', replay: true, status: 'ok', requestCount: 1, step: 1, changed: true, requestStatus: 200, requestStep: 0 };
@@ -382,6 +394,7 @@ test('runs a guided preset with understandable validation and renders its report
     await page.getByRole('button', { name: 'Run Guided QA' }).click();
     await page.getByRole('alert').filter({ hasText: 'expects /orders' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Run Guided QA' }).isEnabled(), true);
+    assert.equal(await page.getByText('Guided QA status: not started.').isVisible(), true);
 
     await page.getByRole('button', { name: 'Run Guided QA' }).click();
     await page.getByText('Guided QA status: running.').waitFor();
