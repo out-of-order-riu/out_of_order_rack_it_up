@@ -1,5 +1,9 @@
 # OutOfOrder V2 MCP client compatibility
 
+## Published package and client test scope
+
+[Release CI](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/50049685328) passed installed-package smoke tests on Windows, Linux and macOS with Node.js 24. The package checks exercise MCP reconnection with a synthetic coordinator. The client results below come from separate builds.
+
 ## Combined semifinal package · 17 December 2026
 
 The local integration combines the existing semifinal dashboard with PR #12 at `a88dcbea`. The verification runs below tested private npm builds of `1.0.0` before bumping the `v1.1.0` release-preparation candidate (the published `1.0.0` registry package predates this V2 MCP integration). Windows 11 build 26300, Node 26.13.1 and npm 11.20.0. Tested tarball SHA-512 `88afdd2c07475e36051bd182866aed3b478e4a15bcfb247a837fdb3336bfa27c6a1fbf67eb631f6b3ca2da754b55dd87aaee98e38a1e3bcb5de9b5e4ad027f71`.
@@ -13,7 +17,7 @@ The local integration combines the existing semifinal dashboard with PR #12 at `
 
 ### Read evidence without running a test
 
-From a trusted checkout build the local archive as described in [distribution](../distribution.md#local-mcp-installation). Choose a profile below or copy a template from the [local V2 panel](../images/mcp-1280.png). Replace every example path, including the data directory. On Windows use forward slashes and the full path to node.exe. Launch through the client. No network server or hosted MCP URL is needed.
+Install `outoforder@1.1.0` locally as described in [distribution](../distribution.md#local-mcp-installation). Choose a profile below or copy a template from the [local V2 panel](../images/mcp-1280.png). Replace every example path, including the data directory. On Windows use forward slashes and the full path to node.exe. Launch through the client. No network server or hosted MCP URL is needed.
 
 1. Check `project_doctor`, `workflow_list` and `workflow_validate` with empty arguments. Inspection does not run fixture commands. A Chromium value of `unchecked` is expected from static inspection.
 2. Use `run_list` with `{"limit":10}` and follow the returned cursor for older jobs. Pass an actual job ID to `coverage_get` and `findings_list`. For example, ask “Which cases reached evaluation in the most recent run? Separate confirmed from unresolved outcomes.”
@@ -77,7 +81,7 @@ Windows 11 NT `10.0.26300`, Node `24.14.0`, npm `11.9.0` and a locally built `ou
 | Claude Code | 2.1.349 | Unreported by `mcp list` | Connected twice using a temporary profile. The profile reported signed out, so in-session tool calls and cancellation remain unverified. |
 | Google Antigravity CLI | 1.5.32 | Unreported by headless CLI or ACP | Discovered all nine tools, completed project, history, coverage, evidence and comparison reads in two separate headless processes, and reported the missing-job denial. ACP cancelled a pending live read and read the same job again with its lease intact. The desktop App 2.1.4.0 remains untested. |
 
-The client matrix covers Windows on the versions above. Linux and macOS G6 client combinations remain untested. **G6 remains blocked** on consistent Codex shutdown and cancellation evidence, and G5. The authenticated Claude Code workflow is now verified on Windows (see above), except interactive cancellation. The G5 package smoke passed locally on Windows and Debian Linux. **G5 remains open.** On [PR #12](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/49894879191) Ubuntu packaging passed, Windows compared a short path with its long equivalent, macOS was cancelled and the fixture job measured a 999 ms probe against a 1000 ms minimum. The integration resolves both Windows paths and waits for the measured probe deadline unless cancelled. Hosted checks on the combined revision are pending. [Distribution runbook](../distribution.md)
+The hosted G5 package matrix passed for `6de48f3`. G6 remains open for consistent Codex shutdown and cancellation evidence. Authenticated Claude Code 2.1.346 called all nine tools on Windows in a pre-release test. Interactive cancellation in Claude Code and cancellation and fallback in Codex remain unverified. Linux and macOS client sessions still need separate verification.
 
 ## Rerun the packaged check
 
@@ -172,7 +176,7 @@ Save this JSON as `.gemini/config/mcp_config.json` in the Antigravity CLI profil
 
 ### Remaining MCP & packaging items
 
-- [ ] Collect the hosted **Installed package smoke** matrix, including the native macOS run with Node 24 and Chromium (`npm run test:package` on macOS).
+- [x] [Release CI](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/50049685328) passed installed-package smoke tests on Windows, Linux and macOS with Node.js 24.
 - [ ] Complete the remaining client checks above for Codex (cancellation, protocol negotiation, fallback, clean shutdown across versions) and Claude Code interactive cancellation (`notifications/cancelled`) plus Linux and macOS, and desktop Antigravity App if targeted. Authenticated Claude Code discovery, calls, denial, isolation, reconnect and shutdown passed on Windows on 17 December 2026.
 - [ ] Decide how to distribute the private Playwright adapter (`adapters/playwright/`, currently `"private": true`). See [execution handoff](HANDOFF-A.md).
 - [ ] Keep agent execution gated. `workflow_propose` requires a separate scope decision for data-only drafts. Before any agent-triggered execution, require independent process isolation evidence and approval coverage for imported executable dependencies. See [final plan §5](../../V2_FINAL_ARCHITECTURE_PLAN.md#5-interfaces).

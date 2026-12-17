@@ -2,9 +2,9 @@
 
 All notable changes to OutOfOrder are documented in this file.
 
-## [1.1.0] - Unreleased (Release Preparation)
+## [1.1.0] - 2026-12-17
 
-> **Status:** Prepared for review on `chore/semifinal-release-prep`. Not yet tagged or published to npm or GHCR; awaits final application QA and explicit release approval.
+[v1.1.0](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.1.0) shipped on 17 December 2026 as `outoforder@1.1.0` and `ghcr.io/out-of-order-riu/outoforder:1.1.0`. Both registries point `latest` to this release. [Release CI](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/50049685328) passed installed-package smoke tests on Windows, Linux and macOS with Node.js 24.
 
 ### Added
 - **V2 Playwright Preview (engineering preview, not production-ready):** Coordinator, SQLite job/attempt ledger (`node:sqlite`), immutable filesystem evidence store, pure seven-stage adjudicator (`requested → supported → reached → control-valid → intervention-verified → evaluated → confirmed`), matched-delay sham control, and local `outoforder test` / `outoforder runs` CLI subcommands.
@@ -18,16 +18,16 @@ All notable changes to OutOfOrder are documented in this file.
 - **Packaged smoke & CI checks:** Added `npm run test:package` and `npm run test:mcp:clients`, canonical Windows path checks, and probe-deadline stabilization (`63cfece`).
 - **Package metadata:** Bumped root, dashboard, and demo-app manifests/lockfiles to `1.1.0` (`adapters/playwright` remains `0.1.0` private) and added `homepage` and `keywords` to root `package.json`.
 
-### Known Limitations (v1.1.0 Candidate)
+### Known limitations
 - `@outoforder/playwright` (`adapters/playwright/`) remains `"private": true` and unpublished.
 - V2 remains an engineering preview; held-out external validation gates (`docs/v2/evaluation.md`) have not been run.
-- Native macOS packaged smoke (`npm run test:package`), full Codex cancellation/fallback, and authenticated Claude Code in-session MCP checks remain pending (`docs/v2/mcp-compatibility.md`).
+- Authenticated Claude Code 2.1.346 called all nine tools on Windows in a pre-release test. Interactive cancellation in Claude Code and cancellation and fallback in Codex remain unverified. See [MCP compatibility](docs/v2/mcp-compatibility.md).
 
 ---
 
 ## [1.0.0] - 2026-12-13
 
-Published to npm (`outoforder@1.0.0`, `latest`) and GHCR (`ghcr.io/out-of-order-riu/outoforder:1.0.0` / `:latest`).
+Published as `outoforder@1.0.0` and `ghcr.io/out-of-order-riu/outoforder:1.0.0`. Both version pins remain available.
 
 ### Included in 1.0.0
 - **V1 Explorer & Guided QA:** Loopback-restricted Playwright scanner (`init`, `scan`, `guided`, `a11y`), dependent-control exploration (`--dependent`), Chrome Recorder JSON import, read-only GET search form opt-in, and six-rule bounded `@axe-core/playwright` audits.
