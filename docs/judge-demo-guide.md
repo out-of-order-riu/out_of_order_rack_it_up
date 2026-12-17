@@ -12,21 +12,21 @@ Open the evidence to compare the two states and see which checks ran. A develope
 
 ## Before presenting
 
-For this candidate start with the [one-click showcase walkthrough](semifinal-release.md). Label the interactive illustration, saved evidence and local runs separately.
+Start with the [one-click showcase walkthrough](semifinal-release.md). Label the interactive illustration, saved evidence and local runs separately.
 
-The public registry currently serves `1.0.0` (while `v1.1.0` is prepared pending final QA and release approval). Use the [source setup](../README.md#try-it-locally) from this branch for the new guidance, V2 Playwright preview, read-only MCP setup, and local priority preview. Stop any previous demo before reusing the ports.
+Use either installation below. Stop any previous demo before reusing the ports.
 
-**Published Linux amd64 image (`1.0.0`)** with Chromium and a persistent report volume
+**Published Linux amd64 image (`1.1.0`)** with Chromium and a persistent report volume
 
 ```sh
-docker pull ghcr.io/out-of-order-riu/outoforder:1.0.0
-docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data ghcr.io/out-of-order-riu/outoforder:1.0.0
+docker pull ghcr.io/out-of-order-riu/outoforder:1.1.0
+docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data ghcr.io/out-of-order-riu/outoforder:1.1.0
 ```
 
-**Published npm package (`1.0.0`)** on Windows or Linux with Node.js 24+ and [Chromium dependencies](distribution.md)
+**Published npm package (`1.1.0`)** on Windows, macOS or Linux with Node.js 24+ and [Chromium dependencies](distribution.md)
 
 ```sh
-npm install -g outoforder@1.0.0
+npm install -g outoforder@1.1.0
 outoforder setup
 outoforder demo
 ```

@@ -7,9 +7,9 @@ Guide to OutOfOrder's active documentation, V2 preview specifications, benchmark
 | Document | Purpose |
 | --- | --- |
 | [README](../README.md) | Product overview, workflow, architecture, evidence summary, and quick start |
-| [Distribution & release runbook](distribution.md) | Public npm/Docker installs (`v1.0.0` published; `v1.1.0` prepared), source builds, operator settings, and OIDC release checklist |
-| [Changelog](../CHANGELOG.md) | Versioned release history (`v1.0.0` published; `v1.1.0` prepared) |
-| [Semifinal release notes (v1.1.0 candidate)](semifinal-release.md) | Detailed `v1.1.0` candidate changes, showcase walkthrough, Adaption notes, and delivery checks |
+| [Distribution & release runbook](distribution.md) | Public npm/Docker installs (`v1.1.0` published), source builds, operator settings, and OIDC release checklist |
+| [Changelog](../CHANGELOG.md) | Versioned release history (`v1.1.0` published) |
+| [Semifinal release notes (v1.1.0)](semifinal-release.md) | Detailed `v1.1.0` changes, showcase walkthrough, Adaption notes, and delivery checks |
 | [Judge demo guide](judge-demo-guide.md) | One-minute and three-minute walkthrough script, offline demo bundle, and QA planner demo |
 | [Sample report bundle](sample-report/README.md) | Recorded V1 Paper & Grain buggy scan (`docs/sample-report/`) and importer instructions |
 | [Report-only CI](report-ci.md) | Manual GitHub Actions consumer (`scripts/report-policy.mjs`) for trusted V2 projections |

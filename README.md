@@ -6,7 +6,7 @@ A shopper types `re`, then `react`. Both HTTP requests return `200 OK`, yet a sl
 
 ![Interactive search demo and recorded evidence in the standalone showcase](docs/images/showcase-1280.png)
 
-> **Release & maturity status:** Public registries currently serve [`v1.0.0`](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.0.0). Release `v1.1.0` is **prepared on this branch (unreleased)** pending final QA and maintainer approval. The **V2 Playwright Preview** and **read-only MCP server** are **engineering previews**, not production-ready.
+> [v1.1.0](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.1.0) is available on npm and GHCR. V2 Playwright and the read-only MCP server remain engineering previews.
 
 ---
 
@@ -62,31 +62,22 @@ flowchart LR
 
 ## Try it locally
 
-> **Registry vs. source:** The public registry serves **`1.0.0`** (which predates the V2 preview and MCP integration). Use the **source candidate build (`1.1.0` prepared)** below to run V2 preview, read-only MCP, and the static showcase. See [docs/distribution.md](docs/distribution.md) for full operator settings, Linux Chromium system dependencies, and `v1.1.0` publication commands (for use only after `v1.1.0` release approval).
-
-### Option A: Candidate build from source (`v1.1.0` prepared, Node.js 24+)
+### Option A: npm (Node.js 24+)
 
 ```sh
-npm ci
-npm --prefix dashboard ci
-npm --prefix demo-app ci
-npm pack
-npm install -g ./outoforder-1.1.0.tgz   # or use a disposable npm prefix
+npm install -g outoforder@1.1.0
 outoforder setup
 outoforder demo
 ```
 
 Open `http://127.0.0.1:5174` (Paper & Grain demo runs on `http://127.0.0.1:5173`). Select **Paper & Grain · read-only semantic scan**, enter `http://127.0.0.1:5173/shop`, confirm authorization, and click **Run Scan**.
 
-### Option B: Published `1.0.0` (Docker Linux `amd64` or npm)
+### Option B: Docker (Linux amd64)
 
 ```sh
 # Docker (bundled Paper & Grain demo at http://127.0.0.1:5173/orders inside container)
-docker pull ghcr.io/out-of-order-riu/outoforder:1.0.0
-docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data ghcr.io/out-of-order-riu/outoforder:1.0.0
-
-# Or native npm (Node.js 24+)
-npm install -g outoforder@1.0.0 && outoforder setup && outoforder demo
+docker pull ghcr.io/out-of-order-riu/outoforder:1.1.0
+docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data ghcr.io/out-of-order-riu/outoforder:1.1.0
 ```
 
 ### Option C: Standalone static showcase (no scanner/bridge)
@@ -104,7 +95,7 @@ Open `http://127.0.0.1:8080/`. Never expose the local dashboard bridge, containe
 
 ## Read-only MCP & coding agent setup
 
-After installing the candidate package (`v1.1.0` prepared) and running a local V2 test, open **V2 Playwright Preview → Connect a coding agent** in the dashboard or copy a stdio config from [docs/v2/mcp-compatibility.md](docs/v2/mcp-compatibility.md) for [Codex](docs/v2/mcp-compatibility.md#codex), [Claude Code](docs/v2/mcp-compatibility.md#claude-code), or [Google Antigravity](docs/v2/mcp-compatibility.md#google-antigravity).
+After installing `outoforder@1.1.0` and running a local V2 test, open **V2 Playwright Preview → Connect a coding agent** in the dashboard or copy a stdio config from [docs/v2/mcp-compatibility.md](docs/v2/mcp-compatibility.md) for [Codex](docs/v2/mcp-compatibility.md#codex), [Claude Code](docs/v2/mcp-compatibility.md#claude-code), or [Google Antigravity](docs/v2/mcp-compatibility.md#google-antigravity).
 
 ![V2 MCP setup panel in the dashboard](docs/images/mcp-1280.png)
 
@@ -133,13 +124,13 @@ Measured on baseline [`402b285`](https://github.com/out-of-order-riu/out_of_orde
 | **RaceBench** (34 synthetic scenarios, 6 configs) | **14–19/19** assisted confirmations vs. **4/19** unassisted; **0/11** no-bug false confirmations | Self-authored synthetic scenarios; 2 assisted configs (`risk-guided`, `adaptive`) emitted 1 extra finding; 12 inconclusive experiments per config (3 expected + `intermittent-failure`). Does not estimate field accuracy. |
 | **Paper & Grain paired checks** | Search `2/17` buggy vs `0/11` fixed; Checkout `1/17` vs `0/14`; History `3/19` vs `0/10` | Generated Playwright regressions failed `4/4` on buggy and passed `4/4` on patched fixtures (`27.5 s`). Separate preset UI test timed out before running. |
 | **V2 labelled calibration** (8 frozen labels) | **2/2** positives confirmed (`12/12` valid each); **2/2** fixed clean (`5/5`, `11/11`); **0/4** false confirmations on evaluated negatives | Includes local controls + Mealie `v3.31.0` / `v3.32.0` (`6 → 6 → 6 → 4 → 4 → 4 → 1` local funnel). `control-abort` inapplicable, `control-no-overlap` inconclusive, `control-impatient` timing-sensitive, `control-unnamed` suspected. **Calibration only** (breaks family caps; not held-out validation). |
-| **MCP & bridge parity** (`a88dcbea` / `63cfece`) | **32/32** V2 MCP/projection/endpoint tests + **2/2** bridge parity tests; **9/9** tools on `2025-11-25` & `2024-11-05` + Codex `0.178.0-alpha.5` `2/2` | Antigravity CLI `1.5.32` verified on earlier branch; authenticated Claude Code in-session calls, full Codex cancellation, and native macOS package smoke remain pending ([docs/v2/mcp-compatibility.md](docs/v2/mcp-compatibility.md)). |
+| **MCP & bridge parity** (`a88dcbea` / `63cfece`) | **32/32** V2 MCP/projection/endpoint tests + **2/2** bridge parity tests; **9/9** tools on `2025-11-25` & `2024-11-05` + Codex `0.178.0-alpha.5` `2/2` | Authenticated Claude Code 2.1.346 called all nine tools on Windows in a pre-release test. Interactive cancellation in Claude Code and cancellation and fallback in Codex remain unverified. See the [client matrix](docs/v2/mcp-compatibility.md). |
 
 ---
 
 ## CI integration
 
-- **Repository CI ([functional.yml](.github/workflows/functional.yml) & [release.yml](.github/workflows/release.yml)):** Runs cross-OS (`windows-latest`, `macos-latest`, `ubuntu-latest`) packaged smoke checks (`npm run test:package`), fixture/dashboard/demo suites, Docker image smoke (`scripts/distribution.sh`), and protected tag-triggered npm OIDC + GHCR releases.
+- [Release CI](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/50049685328) passed installed-package smoke tests on Windows, Linux and macOS with Node.js 24. The [protected workflow](.github/workflows/release.yml) also passed the fixture and Docker checks.
 - **Report-only V2 CI consumer ([docs/report-ci.md](docs/report-ci.md)):** `node scripts/report-policy.mjs <results.json> [minConfirmed]` evaluates saved V2 projections without launching browsers or AI providers:
 
 ```sh
@@ -164,7 +155,7 @@ Exit codes: `0` (resolved, below threshold), `1` (resolved, threshold reached), 
 
 Browse the full [Documentation Index (`docs/README.md`)](docs/README.md), or jump directly to:
 
-- **Setup & Release:** [Distribution & release runbook](docs/distribution.md) · [Changelog](CHANGELOG.md) · [v1.1.0 candidate notes](docs/semifinal-release.md) · [Judge demo guide](docs/judge-demo-guide.md)
+- **Setup & Release:** [Distribution & release runbook](docs/distribution.md) · [Changelog](CHANGELOG.md) · [v1.1.0 release notes](docs/semifinal-release.md) · [Judge demo guide](docs/judge-demo-guide.md)
 - **Subpackages:** [Dashboard](dashboard/README.md) · [Paper & Grain demo](demo-app/README.md) · [V2 Playwright adapter](adapters/playwright/README.md) · [Ground-truth harness](harness/v2-ground-truth/README.md)
 - **V2 & MCP:** [V2 protocol](docs/v2/protocol.md) · [V2 evaluation](docs/v2/evaluation.md) · [V2 operations](docs/v2/operations.md) · [Coordinator reads](docs/v2/coordinator-reads.md) · [MCP compatibility & remaining checklist](docs/v2/mcp-compatibility.md)
 - **Benchmarks & Acceptance:** [Benchmark evidence](docs/BENCHMARK.md) · [Blind functional acceptance](FUNCTIONAL_ACCEPTANCE.md) · [Mealie milestone](MEALIE_MILESTONE.md) · [Report-only CI](docs/report-ci.md)

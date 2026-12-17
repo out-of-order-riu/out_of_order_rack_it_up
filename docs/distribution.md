@@ -2,31 +2,15 @@
 
 ## Registry status
 
-- **Published (`1.0.0`):** [v1.0.0](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.0.0) is the current public release. On 13 December 2026, npm `latest` resolved to `outoforder@1.0.0` (`sha512-LS+vtl652PQ8cjVVm2RWlFB59hQc/JKXGfEEKSUOwrrblLYDCnzOfM10irdON7G5nXiVj+hnXBsIU0RpC5LIMw==`), and anonymous GHCR requests for `1.0.0` and `latest` returned index `sha256:3a9302c31c94325c84acd7dbe869becc23a4c2f253579b512f74f7574d405c92` (Linux `amd64`, revision `0335189`). The GitHub release has no attached binaries; install from npm or GHCR.
-- **Prepared (`1.1.0`, unreleased):** This branch prepares `v1.1.0` metadata, release notes, and documentation. **Do not describe `1.1.0` as published** until the `v1.1.0` tag workflow completes and both registries verify cleanly. Preserve `v1.0.0` and its release history unchanged.
+[v1.1.0](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.1.0) shipped on 17 December 2026 as `outoforder@1.1.0` and `ghcr.io/out-of-order-riu/outoforder:1.1.0`. Both registries point `latest` to this release.
+
+- npm SHA-512 integrity: `sha512-IrIGEuX0pOqd57q0SVWzE0/KrwB8ewi83R9EV1qvWTDtvyUJI6YL9TjLuMlBRSK2UyYNTw+VUFgpXLRxyI9b9g==`
+- GHCR manifest for `1.1.0`, `latest` and `sha-6de48f371661e745cfb16781589813df573fedd5`: `sha256:e693d77afe59fac861426beb52cbefcd707006f25d85bccf9f498a9b61f3e759`
+- Previous release [v1.0.0](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.0.0) remains available as `outoforder@1.0.0` and `ghcr.io/out-of-order-riu/outoforder:1.0.0`.
 
 ## Public install commands
 
-### Currently published (`1.0.0`)
-
-**npm (Windows or Linux, Node.js 24+):**
-
-```sh
-npm install -g outoforder@1.0.0
-outoforder setup
-outoforder demo
-```
-
-**Docker (Linux `amd64`, bundled demo):**
-
-```sh
-docker pull ghcr.io/out-of-order-riu/outoforder:1.0.0
-docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data ghcr.io/out-of-order-riu/outoforder:1.0.0
-```
-
-### Prepared `v1.1.0` (use only after `v1.1.0` publication is verified)
-
-**npm (Windows or Linux, Node.js 24+):**
+**npm (Windows, Linux or macOS with Node.js 24+):**
 
 ```sh
 npm install -g outoforder@1.1.0
@@ -41,7 +25,7 @@ docker pull ghcr.io/out-of-order-riu/outoforder:1.1.0
 docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data ghcr.io/out-of-order-riu/outoforder:1.1.0
 ```
 
-Open `http://127.0.0.1:5174` (and target `http://127.0.0.1:5173/orders` inside Docker). Keep the published port bound to host loopback (`127.0.0.1:5174:5174`).
+Open `http://127.0.0.1:5174` (and target `http://127.0.0.1:5173/orders` inside Docker). Keep the published port bound to host loopback (`127.0.0.1:5174:5174`). Use port `5174` on the host because the dashboard checks the request host and port.
 
 ## Runtime
 
@@ -49,7 +33,7 @@ The installed Commander executable is `dist/engine/cli.js`. It retains `init`, `
 
 The npm package includes compiled engine JS and declarations (`dist/`), `production.mjs`, `adapters/playwright/package.json` (metadata only; the adapter itself remains `private`), built dashboard UI assets, bridge/V2/AI server modules, `advisorEvidence.mjs`, `samples/guided-orders.json`, demo shop assets/bindings, and `docs/distribution.md`. React is bundled into the UI; Vite, TypeScript, `tsx`, the React demo, and devDependency trees stay out.
 
-To build and test the candidate package (`1.1.0` on this branch) from a clean checkout with Node 24+ and Docker BuildKit (Linux `amd64`):
+Build from a clean checkout of `v1.1.0` with Node.js 24+ and Docker BuildKit (Linux `amd64`):
 
 ```sh
 npm ci
@@ -67,11 +51,11 @@ docker run --rm --init -p 127.0.0.1:5174:5174 -v outoforder:/data outoforder:tes
 
 Docker and the CI distribution artifact use the fixed filename `release.tgz` for the same package bytes. Repeat the pack and copy steps before rebuilding the image.
 
-Run `npm run test:package` from the checkout after installing root, dashboard, and demo dependencies plus the Chromium headless shell (`node node_modules/playwright/cli.js install chromium --only-shell`), with loopback port `5174` free. The smoke check packs the tarball, prints its SHA-512, installs `--omit=dev` into a temporary directory with spaces, and exercises the installed CLI, V1/V2 dashboard routes, and MCP reconnection to a synthetic live coordinator. Functional CI is configured for Node 24 on Windows, macOS, and Linux; on [PR #12](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/49894879191), Ubuntu passed, Windows hit a short/long path check (fixed on `main` in `63cfece`), macOS was cancelled, and the fixture job hit a 999 ms probe timing issue (fixed in `63cfece`). Hosted checks on the release commit are required before tagging.
+Run `npm run test:package` from the checkout after installing root, dashboard, and demo dependencies plus the Chromium headless shell (`node node_modules/playwright/cli.js install chromium --only-shell`), with loopback port `5174` free. The smoke check packs the tarball, prints its SHA-512, installs `--omit=dev` into a temporary directory with spaces, and exercises the installed CLI, V1/V2 dashboard routes, and MCP reconnection to a synthetic live coordinator. [Release CI](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/50049685328) passed installed-package smoke tests on Windows, Linux and macOS with Node.js 24.
 
 ## Local MCP installation
 
-Build the candidate archive as above. From a fresh install directory, install with `npm install --omit=dev /absolute/path/to/release.tgz`. Point the MCP client's command to the absolute Node 24+ executable and pass `node_modules/outoforder/dist/engine/cli.js`, `test`, `mcp`, `--manifest`, and the absolute `outoforder.v2.json` path as separate arguments. `@modelcontextprotocol/sdk` is a runtime dependency; `@outoforder/playwright` remains private and separate from this reader. See [client templates](v2/mcp-compatibility.md).
+In a fresh directory, run `npm install --omit=dev outoforder@1.1.0`. Point the MCP client's command to the absolute Node 24+ executable and pass `node_modules/outoforder/dist/engine/cli.js`, `test`, `mcp`, `--manifest`, and the absolute `outoforder.v2.json` path as separate arguments. `@modelcontextprotocol/sdk` is a runtime dependency; `@outoforder/playwright` remains private and separate from this reader. See [client templates](v2/mcp-compatibility.md).
 
 Use the same `OUTOFORDER_HOME` for CLI, MCP client, and local dashboard. Set `OUTOFORDER_V2_MANIFEST` before launching the dashboard (`outoforder dashboard`). MCP uses stdio, never a published port. Use native local installation for V2 reads (a container port mapping does not guarantee a loopback peer inside the container; Docker remains a V1 workflow).
 
@@ -87,31 +71,14 @@ Use the same `OUTOFORDER_HOME` for CLI, MCP client, and local dashboard. Set `OU
 
 Use the existing protected [release workflow](../.github/workflows/release.yml) triggered by pushing a `v*` tag on `main`:
 
-1. Ensure reviewed changes are merged to `main`, `main` is protected, and `v*` tag creation/updates/deletion are restricted to release administrators. GitHub Environment `production` requires reviewers and restricts deployments to `v*` tags.
-2. Verify npm ownership with `npm owner ls outoforder` and ensure repository variable `NPM_OWNER` matches. Never recreate or modify `v1.0.0`.
+1. Ensure reviewed changes are merged to `main`, `main` is protected, and only the release administrator team can create `v*` tags. A separate ruleset prevents everyone from updating or deleting them. GitHub Environment `production` requires reviewers and restricts deployments to `v*` tags.
+2. Verify npm ownership with `npm owner ls outoforder` and ensure production environment variable `NPM_OWNER` matches. Never recreate or modify `v1.0.0`.
 3. npm Trusted Publishing (OIDC) is configured for GitHub Actions (`out-of-order-riu/out_of_order_rack_it_up`, workflow `release.yml`, environment `production`) with 2FA and provenance enabled.
 
 The workflow verifies `git merge-base --is-ancestor HEAD origin/main`, checks `package.json` and `package-lock.json` versions match the tag, runs `functional.yml`, verifies `SHA256SUMS`, runs `scripts/release-check.mjs` against npm registry metadata, publishes via OIDC provenance, verifies the published tarball SHA-512 before `scripts/publish-image.sh` pushes GHCR tags (`1.1.0`, `sha-<commit>`, `latest`), and creates the GitHub Release.
 
-## Publishing `v1.1.0` and recovery
+## Future releases and recovery
 
-Only after final QA fixes are merged to `main` and explicit release approval is granted:
-
-1. Verify `package.json` (`1.1.0`) and `package-lock.json` (`packages[""].version === "1.1.0"`) on `main` and confirm all `Functional checks` pass on that commit.
-2. Tag and push from clean `main`:
-
-```sh
-git switch main
-git pull --ff-only origin main
-tag="v$(node -p 'require("./package.json").version')"   # v1.1.0
-git tag -a "$tag" -m "OutOfOrder $tag"
-git push origin "refs/tags/$tag"
-```
-
-3. Approve the `production` environment gates for npm first, then Docker.
-4. Verify after publication:
-   - `npm view outoforder --json` shows `dist-tags.latest === "1.1.0"` and `versions` includes `"1.0.0"` and `"1.1.0"` with matching SHA-512 integrity.
-   - `docker buildx imagetools inspect ghcr.io/out-of-order-riu/outoforder:1.1.0` and `:latest` match the tested digest, and `v1.0.0` remains pullable.
-   - GitHub Release `v1.1.0` is published cleanly alongside `v1.0.0`.
+Verify the new version in the manifest and lockfile against the reviewed main commit. Wait for green functional checks and explicit authorization before pushing a new annotated version tag. Never reuse an existing tag. Review the tested artifact checksums and approve production separately for npm and Docker. Verify both public installs, integrity, channel tags and the GitHub release before updating these instructions.
 
 **Recovery & rollback:** Never overwrite an npm version or move a release tag. If npm succeeds and Docker fails within the 14-day artifact window, fix access and run `gh run rerun RUN_ID --failed` to reuse tested artifacts. To roll back `latest` channels after an incident, pin users to `outoforder@1.0.0` / `:1.0.0` or have an authorized maintainer restore `latest` with `npm dist-tag add outoforder@1.0.0 latest` and `docker buildx imagetools create --tag ghcr.io/out-of-order-riu/outoforder:latest ghcr.io/out-of-order-riu/outoforder:1.0.0`.

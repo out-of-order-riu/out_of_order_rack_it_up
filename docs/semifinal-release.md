@@ -1,6 +1,6 @@
-# Release notes · v1.1.0 (unreleased candidate)
+# Release notes · v1.1.0
 
-> **Release status:** Prepared for review, **not yet published** to npm or GHCR. The currently published registry version remains [`v1.0.0`](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.0.0). Final publication waits for application QA completion and explicit maintainer release approval.
+[v1.1.0](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.1.0) shipped on 17 December 2026 as `outoforder@1.1.0` and `ghcr.io/out-of-order-riu/outoforder:1.1.0`. Both registries point `latest` to this release.
 >
 > **V2 readiness:** The V2 Playwright Preview and read-only MCP server are **engineering preview** features — not production-ready. Held-out external validation gates ([`docs/v2/evaluation.md`](v2/evaluation.md)) have not run.
 
@@ -13,7 +13,7 @@
 - **Adaptive QA Planner improvements:** Clearer Adaption recovery/cancellation handling, deterministic local priorities without API keys, and strict schema/prose validation in `dashboard/server/adaption.mjs`.
 - **Packaging & hygiene:** Bumped package metadata to `1.1.0`, added `docs/README.md` and `CHANGELOG.md`, consolidated `mcp_remaining.md` into `docs/v2/mcp-compatibility.md`, and removed superseded `docs/readme-opening.md` and unreferenced `6b16e6c942c78_rackitup-2026-ppt-template.pptx`.
 
-## How to demonstrate the candidate
+## How to demonstrate the release
 
 From the static overview (`dashboard/showcase-dist/`), choose **Try Stale Search**, then compare buggy and patched behavior. Open the [recorded finding](sample-report/), or choose **V2 → control-impatient** (that control also failed under matched delay, so ordering alone cannot explain it). See [BENCHMARK.md](BENCHMARK.md) for all calibration rows.
 
@@ -27,18 +27,14 @@ In the local workspace, open the Stale Search report and find **Adaptive QA Plan
 
 This screenshot shows the offline example. One live synthetic verification returned a `502` through the client, so no live provider output is claimed. The built-in example and local priorities require no provider; automated dashboard tests use mock responses.
 
-## Release artifact & integrity checklist (before tagging `v1.1.0`)
+## Release verification
 
-Use the existing protected [release workflow](../.github/workflows/release.yml); do not invent a separate publication pipeline.
+The [distribution runbook](distribution.md) records the published integrity values. The release workflow verified the tested artifacts and published both registries from `6de48f3`.
 
-- [ ] Application QA fixes and Claude Code MCP compatibility verification merged to `main`.
-- [ ] `package.json` (`1.1.0`) and `package-lock.json` (`packages[""].version === "1.1.0"`) verified on `main`.
-- [ ] Hosted **Functional checks** (`windows-latest`, `macos-latest`, `ubuntu-latest` packaged smoke + `local-fixtures`) green on the release commit of `main`.
 - [ ] Unresolved provenance questions in [provenance-statement-draft.md](provenance-statement-draft.md) reviewed by the human team (separate from technical packaging).
-- [ ] After tagging `v1.1.0` on `main`, verify `SHA256SUMS`, npm tarball integrity (`sha512`), npm `latest` dist-tag (`outoforder@1.1.0`), GHCR `1.1.0` / `latest` / `sha-<commit>` digests, and GitHub Release `v1.1.0` (while preserving `v1.0.0` intact).
 
 ## Delivery checks & scope boundaries
 
 - **Static showcase:** Build to a fresh output directory (`npm --prefix dashboard run build:showcase`) and verify with `node --test dashboard/test/showcase.test.mjs dashboard/test/step04.test.mjs` after building both dashboards. Publish only the static directory if hosting, with no API proxy or listing.
-- **Packaged install & MCP:** Verify `npm run test:package` and `npm run test:mcp:clients`. On `402b285` / `a88dcbea`, the combined Windows `1.0.0` tarball passed the independent harness (`2025-11-25` and `2024-11-05`) and two Codex `0.178.0-alpha.5` sessions; Antigravity CLI passed on an earlier branch (`1.5.32`), while authenticated Claude Code in-session calls and native macOS smoke remain pending ([`docs/v2/mcp-compatibility.md`](v2/mcp-compatibility.md)).
-- **Platform coverage:** Local tests cover Windows development environments and Linux `amd64` containers. Native Linux npm, macOS, remote hosting, and additional MCP clients require separate verification. Report-only CI checks saved projections only and cannot certify the underlying application.
+- **MCP clients:** Authenticated Claude Code 2.1.346 called all nine tools on Windows in a pre-release test. Interactive cancellation in Claude Code and cancellation and fallback in Codex remain unverified. See the [client matrix](v2/mcp-compatibility.md) for builds and test scope.
+- **Platform coverage:** [Release CI](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/50049685328) passed installed-package smoke tests on Windows, Linux and macOS with Node.js 24. The Linux amd64 Docker image also passed a public pull and dashboard startup check. Remote hosting requires separate validation.
