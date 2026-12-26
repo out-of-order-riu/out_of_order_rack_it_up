@@ -41,6 +41,31 @@ jobs:
         run: node node_modules/playwright/cli.js install chromium --only-shell
       - name: Pack, install and check CLI, dashboard and MCP
         run: npm run test:package
+  engine:
+    name: Engine tests (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            adapters/playwright/package-lock.json
+      - run: npm ci
+      # Without this install the race and V2 coordinator tests skip themselves.
+      - run: npm --prefix adapters/playwright ci
+      - run: node node_modules/playwright/cli.js install --with-deps chromium --only-shell
+      # Isolate suites that write runs/findings.json.
+      - run: npm test -- --no-file-parallelism --shard=${{ matrix.shard }}/3
   local-fixtures:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -68,8 +93,6 @@ jobs:
       - run: npm --prefix dashboard run build
       - run: npm --prefix dashboard run build:showcase
       - run: node --test dashboard/test/showcase.test.mjs dashboard/test/step04.test.mjs
-      # Isolate suites that write runs/findings.json.
-      - run: npm test -- --no-file-parallelism
       - run: node dashboard/test/latest-query.mjs
       - run: node dashboard/test/hash-route-cli.mjs
       - run: npm --prefix dashboard test

@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
@@ -146,6 +146,16 @@ describe('runJourney', () => {
     expect(r.hangProbe?.linkResponded).toBe(true);
   }, 30_000);
 
+  it('shows the hung page in the screenshot, not the page the probe left behind', async () => {
+    const j: Journey = { ...searchJourney(), id: 'orders', pageUrl: `${server.url}/orders`, steps: [{ action: 'click', selector: '#load-orders' }] };
+    const hung = await go(j, { kind: 'hang', requestIndex: 0, probeTimeoutMs: 500 });
+    const stuck = await go(j, { kind: 'fail', requestIndex: 0, mode: 'timeout' });
+    const idle = await go({ ...j, steps: [] }, { kind: 'none' });
+    const [a, b, c] = await Promise.all([hung, stuck, idle].map(r => readFile(r.screenshotPath)));
+    expect(a?.equals(b as Buffer)).toBe(true);
+    expect(a?.equals(c as Buffer)).toBe(false);
+  }, 30_000);
+
   it('releases a held response after navigating away', async () => {
     const dest = `${server.url}/orders`;
     const r = await go(searchJourney(), { kind: 'navigate-away', requestIndex: 0, navigateToUrl: dest, releaseAfterMs: 200 });
@@ -164,7 +174,7 @@ describe('runJourney', () => {
   }, 30_000);
 
   it('returns a complete result with status timeout when the run budget is exceeded', async () => {
-    const r = await go(searchJourney(), { kind: 'hang', requestIndex: 0, probeTimeoutMs: 20_000 }, 3000);
+    const r = await go(searchJourney(), { kind: 'hang', requestIndex: 0, probeTimeoutMs: 20_000 }, 6000); // leaves the probe time to come back from the link it tries
     expect(r.execution).toMatchObject({ status: 'timeout', timedOut: true });
     expect(r.visibleText).toContain('Toggle dark mode');
     expect(r.requestTimeline.length).toBeGreaterThan(0);

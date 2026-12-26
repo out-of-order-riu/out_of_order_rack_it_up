@@ -15,6 +15,8 @@ These checks exercise the evidence path. They add no new benchmark cases. See [p
 
 ## RaceBench • matching confirmations per 19 labelled bugs
 
+**RaceBench is a simulation.** It feeds scripted run results to the detection engine and never opens a browser, so it measures the decision logic only. For results on real apps in a real browser see [race](race.md#what-it-found).
+
 | Strategy and seed | Assisted | Unassisted | Extra assisted findings |
 |---|---:|---:|---:|
 | Random 1337 | 18/19 | 4/19 | 0 |

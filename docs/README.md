@@ -7,6 +7,7 @@ Guide to OutOfOrder's active documentation, V2 preview specifications, benchmark
 | Document | Purpose |
 | --- | --- |
 | [README](../README.md) | Product overview, workflow, architecture, evidence summary, and quick start |
+| [`outoforder race`](race.md) | Run existing Playwright tests with replies out of order: usage, real-app results, limits |
 | [Distribution & release runbook](distribution.md) | Public npm/Docker installs (`v1.1.0` published), source builds, operator settings, and OIDC release checklist |
 | [Changelog](../CHANGELOG.md) | Versioned release history (`v1.1.0` published) |
 | [Semifinal release notes (v1.1.0)](semifinal-release.md) | Detailed `v1.1.0` changes, showcase walkthrough, Adaption notes, and delivery checks |

@@ -134,6 +134,7 @@ class RunState {
   failTargetApplied = false;
   failTargetDone = false;
   hangSeenAt: number | undefined;
+  hungShot = false;
   navHeld: Held | undefined;
   duplicateInteraction: DuplicateInteractionEvidence | undefined;
   unauthorizedMutationBlocked = false;
@@ -1077,6 +1078,8 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
               }
               applied = st.hangSeenAt !== undefined;
               if (applied) {
+                // The probe clicks away and back, so show the hung page as the user saw it.
+                st.hungShot = await pg.screenshot({ path: screenshotPath, timeout: 3000 }).then(() => true, () => false);
                 hangProbe = await probeHang(
                   pg,
                   st,
@@ -1189,7 +1192,7 @@ export function createRunner(options: RunnerOptions): JourneyExecutor {
 
         if (!st.cancelled) {
           finalUrl = pg.url();
-          await pg.screenshot({ path: screenshotPath, timeout: 3000 }).catch(() => undefined);
+          if (!st.hungShot) await pg.screenshot({ path: screenshotPath, timeout: 3000 }).catch(() => undefined);
           const snap = (await pg.evaluate(SNAPSHOT_SCRIPT).catch(() => ({ text: '', html: '' }))) as {
             text: string;
             html: string;

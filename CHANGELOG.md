@@ -2,6 +2,22 @@
 
 All notable changes to OutOfOrder are documented in this file.
 
+## [Unreleased]
+
+### Added
+- `outoforder race`: replays a project's existing Playwright tests with replies out of order ([docs/race.md](docs/race.md)), with runnable real-app examples in `examples/race`.
+- Manual workflow to publish the static showcase to GitHub Pages.
+
+### Fixed
+- Screenshots of hung requests showed the page after the recovery probe had navigated away and back. They now show the hung page.
+- A timing-dependent runner test that failed on several pull requests.
+
+### Changed
+- CI runs the engine tests in three parallel shards and installs the adapter, so the V2 coordinator tests no longer skip themselves.
+- RaceBench is documented as a simulation. The example Adaption model is one that answers within the time limit.
+
+---
+
 ## [1.1.0] - 2026-12-17
 
 [v1.1.0](https://github.com/out-of-order-riu/out_of_order_rack_it_up/releases/tag/v1.1.0) shipped on 17 December 2026 as `outoforder@1.1.0` and `ghcr.io/out-of-order-riu/outoforder:1.1.0`. Both registries point `latest` to this release. [Release CI](https://github.com/out-of-order-riu/out_of_order_rack_it_up/actions/runs/50049685328) passed installed-package smoke tests on Windows, Linux and macOS with Node.js 24.
